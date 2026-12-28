@@ -1,0 +1,256 @@
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { BAR, BPM, CELL, ENERGY_MAX, FP, HZ, QUARTER, REST_TICKS, SIXTEENTH, TILE, px } from '../game/const.ts';
+import { LEVELS, palestra, ouverture, ottantotto, fanfara, stringY, type Level } from '../game/level.ts';
+import { dynamics, hornState, humOpen, pitchAt, Sim } from '../game/sim.ts';
+import { MONSTERS, NO_INPUT, noteForHold, NOTE_ORDER, tintOf, type CompanionKind, type Input, type Monster, type MonsterKind } from '../game/types.ts';
+import { ACTIONS, bind, defaults, findConflict, FORBIDDEN, parseSettings, PRESETS, readKeys, type KeyMap, type PresetId } from '../input/bindings.ts';
+import { Bot } from '../game/bot.ts';
+
+let done = 0, failed = 0;
+const test = (name: string, fn: () => void): void => {
+  try { fn(); done++; console.log(`  ok  ${name}`); }
+  catch (e) { failed++; console.log(`FAIL  ${name}\n      ${(e as Error).message.split('\n').slice(0, 6).join('\n      ')}`); }
+};
+const I = (o: Partial<Input> = {}): Input => ({ ...NO_INPUT, ...o });
+const run = (s: Sim, n: number, i: Input = I()): string[] => {
+  const ev: string[] = [];
+  for (let k = 0; k < n; k++) { s.step([i]); ev.push(...s.events.map((e) => e.t)); }
+  return ev;
+};
+/** pianura vuota: un pezzo del primo schema con i soli elementi richiesti */
+const plain = (kind?: MonsterKind, gap = 100, phase = 0): Level => {
+  const l = ouverture(); l.arenas = []; l.rests = [];
+  l.checkpoints = [{ x: 26 * TILE, y: 60 * TILE, name: 'prova' }];
+  const x = 26 * TILE + gap; l.monsters = kind ? [{ kind, x, y: (kind === 'fischio' ? 59.6 : kind === 'larsen' ? 59.4 : 60) * TILE, min: x, max: x, phase }] : [];
+  return l;
+};
+const kill = (s: Sim, m: Monster): void => { while (s.monsters.includes(m)) { m.born = 0; m.hurt = 0; m.phase = 0; (s as unknown as { kill(m: Monster, h: object): void }).kill(m, { kind: 'semicroma', pitch: 3, onBeat: false }); s.step([I()]); } };
+
+test('SR-021 i valori musicali sono tick interi a 112,5 BPM', () => {
+  assert.equal(BPM, 112.5); assert.equal((HZ * 60) / BPM, QUARTER); assert.equal(QUARTER / 4, SIXTEENTH); assert.equal(BAR, 4 * QUARTER);
+});
+test('SR-030 la durata della pressione sceglie il valore della nota', () => {
+  assert.deepEqual([1, 19, 20, 47, 48, 95, 96, 128].map(noteForHold),
+    ['semicroma', 'semicroma', 'semiminima', 'semiminima', 'minima', 'minima', 'semibreve', 'semibreve']);
+});
+test('SR-031 una battuta di energia: 128 tick di nota, poi si rilascia da sola', () => {
+  const s = new Sim(ouverture()); s.monsters = [];
+  run(s, 1, I({ note: true }));
+  const ev = run(s, 126, I({ note: true }));
+  assert.ok(!ev.includes('noteStop')); assert.ok(run(s, 2, I({ note: true })).includes('noteStop'));
+  assert.equal(s.shots[0]!.kind, 'semibreve');
+  run(s, 140); assert.equal(s.players[0]!.energy, ENERGY_MAX);
+});
+test('SR-032 la nota rilasciata viaggia e colora il terreno', () => {
+  const s = new Sim(ouverture()); s.monsters = [];
+  run(s, 30, I({ note: true })); assert.equal(s.shots.length, 0);
+  run(s, 2); assert.equal(s.shots.length, 1);
+  const c = s.colour; run(s, 40); assert.ok(s.colour > c);
+});
+test('SR-033 altezza diversa, nota diversa', () => {
+  const l = ouverture(); assert.ok(pitchAt(l, px(1400)) > pitchAt(l, px(1536)));
+});
+test('SR-034 la tinta dice durata e altezza', () => {
+  const t = new Set(NOTE_ORDER.flatMap((k) => [0, 1, 2, 3, 4].map((p) => tintOf(p, k)))); assert.equal(t.size, 20);
+});
+test('SR-040 la pausa si raccoglie, si usa una volta e ferma rumori e tempo ma non il giocatore', () => {
+  const l = plain('crepitio', 300), s = new Sim(l);
+  assert.ok(run(s, 2, I({ rest: true })).includes('noRest')); assert.ok(!s.frozen); run(s, 2);
+  s.players[0]!.rests = 1; const b = s.beat, x = s.players[0]!.x, m = s.monsters[0]!, y = m.y;
+  run(s, REST_TICKS - 1, I({ rest: true, right: true }));
+  assert.equal(s.beat, b); assert.equal(m.y, y); assert.ok(s.players[0]!.x > x); assert.equal(s.players[0]!.rests, 0);
+  run(s, 3); assert.ok(!s.frozen);
+});
+test('SR-041 la pausa sta fuori dalla riserva di note', () => {
+  const s = new Sim(plain()); s.players[0]!.rests = 1; run(s, 20, I({ rest: true })); assert.ok(s.frozen); assert.equal(s.players[0]!.energy, ENERGY_MAX);
+});
+test('SR-042 PAUSA premuta subito dopo una nota breve non si perde', () => {
+  const s = new Sim(plain()); s.players[0]!.rests = 1; run(s, 2, I({ note: true })); run(s, 8, I({ rest: true })); assert.ok(s.frozen);
+});
+test('SR-050 Ronzio: colpo valido solo quando si assottiglia', () => {
+  for (const open of [true, false]) {
+    const s = new Sim(plain('ronzio', 45)), m = s.monsters[0]!; run(s, 1);
+    while ([0, 1, 2, 3, 4].some((d) => humOpen(s.beat + d, m.phase) !== open)) run(s, 1);
+    run(s, 2, I({ note: true })); assert.equal(m.hp < 2, open);
+  }
+});
+test('SR-051 Larsen: una nota torna indietro, due di durata uguale non bastano, due diverse lo saturano, in pausa ne basta una', () => {
+  const go = (second: number): Sim => { const s = new Sim(plain('larsen', 90)); run(s, 3, I({ note: true })); run(s, 7); if (second) { run(s, second, I({ note: true })); run(s, 14); } return s; };
+  const a = go(0); assert.ok(run(a, 60).includes('echo')); assert.equal(a.monsters.length, 1);
+  assert.equal(go(3).monsters.length, 1); assert.equal(go(22).monsters.length, 0);
+  const c = new Sim(plain('larsen', 90)); c.players[0]!.rests = 1; run(c, 2, I({ note: true })); run(c, 20, I({ rest: true })); assert.equal(c.monsters.length, 0);
+});
+test('SR-052 Rumore bianco: ignora le note corte, cede alla semibreve', () => {
+  const s = new Sim(plain('bianco', 230)); run(s, 30, I({ note: true })); run(s, 45); assert.equal(s.monsters.length, 1);
+  s.players[0]!.energy = ENERGY_MAX; run(s, 100, I({ note: true })); run(s, 60); assert.equal(s.monsters.length, 0);
+});
+test('SR-054 Fischio: cede alle note brevi, non alla semibreve', () => {
+  const a = new Sim(plain('fischio', 100)); run(a, 3, I({ note: true })); run(a, 14); assert.equal(a.monsters.length, 0);
+  const l = plain('fischio', 200), b = new Sim(l); b.monsters[0]!.y = b.monsters[0]!.homeY; run(b, 100, I({ note: true })); run(b, 5); assert.equal(b.monsters.length, 1);
+});
+test('SR-053 una corda colpita da una nota scrolla via il rumore', () => {
+  const s = new Sim(fanfara()); assert.ok(s.monsters.some((m) => m.perch === 0)); s.pluck(0, 3, 40); run(s, 60); assert.ok(!s.monsters.some((m) => m.perch === 0));
+});
+test('SR-060 grancassa: solo il salto a tempo supera il muro', () => {
+  const peak = (timed: boolean): number => {
+    const s = new Sim(ouverture()), d = s.level.drums[0]!, p = s.players[0]!; s.monsters = [];
+    p.x = px(d.x + 90); p.y = px(d.y - 80); p.ground = 'aria'; let top = Infinity, hit = false;
+    for (let k = 0; k < 90; k++) {
+      s.step([I({ jump: timed && !hit && p.y + p.vy * 3 > px(d.y) })]);
+      if (s.events.some((e) => e.t === 'drum')) { if (hit) break; hit = true; }
+      if (hit) top = Math.min(top, p.y / FP);
+    }
+    return top;
+  };
+  const wall = ouverture().drums[0]!.y - 7 * TILE; assert.ok(peak(true) < wall - 8); assert.ok(peak(false) > wall);
+});
+test('SR-061 la corda si percorre in salita e regge il giocatore', () => {
+  const l = fanfara(); l.monsters = []; l.horns = []; const s = new Sim(l), q = l.strings[0]!, p = s.players[0]!; run(s, 140, I({ right: true }));
+  assert.equal(p.ground, 'corda'); assert.equal(p.y, stringY(q, p.x)); run(s, 120, I({ right: true })); assert.equal(p.ground, 'terra'); assert.ok(p.y <= px(q.y2));
+});
+test('SR-062 ogni sbuffo è annunciato per 24 tick', () => {
+  const h = fanfara().horns[0]!; let swell = 0;
+  for (let b = 0; b < BAR; b++) { const st = hornState(h, b); if (st === 'gonfia') swell++; if (st === 'soffia') { assert.equal(swell, 24); break; } }
+});
+test('SR-063 senza pezzo un solo salto, con il pezzo doppio', () => {
+  const jump = (piece: boolean): boolean => {
+    const s = new Sim(ouverture()); s.pieces.timpano = piece; run(s, 1);
+    run(s, 15, I({ jump: true })); run(s, 1);
+    s.step([I({ jump: true })]); return s.events.some((e) => e.t === 'jump' && e.double);
+  };
+  assert.equal(jump(false), false); assert.equal(jump(true), true);
+});
+test('SR-066 torre: doppio salto con tocco breve, margine di almeno mezzo secondo su ogni mensola', () => {
+  const l = ouverture(), rise = 4 * TILE;
+  let ok = 0;
+  for (let at = 8; at < 60; at++) {
+    const s = new Sim(l); s.pieces.timpano = true; s.monsters = []; const p = s.players[0]!, y0 = p.y; run(s, 1);
+    let top = 0;
+    for (let k = 0; k < 90; k++) { s.step([I({ jump: k < at - 1 || (k >= at && k < at + 3) })]); top = Math.max(top, (y0 - p.y) / FP); }
+    if (top >= rise) ok++;
+  }
+  console.log(`      finestra utile per il secondo salto: ${ok} tick`);
+  assert.ok(ok >= 30, `${ok} tick`);
+});
+test('SR-064 caduta: un quarto in meno e ritorno al ritornello', () => {
+  const s = new Sim(ouverture(), 1, 2), p = s.players[0]!, y = p.y;
+  p.y = px(s.level.h * TILE + 100); p.ground = 'aria'; run(s, 40);
+  assert.equal(p.health, 3); assert.equal(p.y, y);
+});
+test('SR-065 vite finite, partita persa', () => {
+  const s = new Sim(ouverture()), p = s.players[0]!;
+  p.lives = 1; p.health = 1; p.y = px(s.level.h * TILE + 100); p.ground = 'aria'; run(s, 2); assert.equal(s.status, 'perso');
+});
+test('SR-067 altalena: il tasto premuto scende, gli altri salgono', () => {
+  const l = ottantotto(), g = l.keys.findIndex((k) => k.mode === 'altalena'), k = l.keys[g]!; l.monsters = [];
+  const s = new Sim(l), p = s.players[0]!; Object.assign(p, { x: px(k.x + k.w / 2), y: px(k.y - 10), ground: 'aria' }); run(s, 60);
+  assert.equal(p.ground, 'tasto'); assert.equal(s.keyOff[g]![0], px(k.travel)); assert.equal(s.keyOff[g]![2], px(-k.travel)); assert.equal(p.y, px(k.y + k.travel));
+});
+test('SR-068 tasti a tempo: vicini sempre alternati', () => {
+  const s = new Sim(ottantotto()); s.monsters = []; run(s, 40); const a = [...s.keyOff[0]!]; run(s, 64); const b = s.keyOff[0]!;
+  a.forEach((v, i) => { assert.equal(v === 0, i % 2 === 0); assert.equal(b[i] === 0, i % 2 === 1); });
+});
+test('SR-069 martelletto: dall’alto si rimbalza, senza ci si fa male', () => {
+  for (const has of [true, false]) { const s = new Sim(plain('larsen', 0)), p = s.players[0]!; s.pieces.martelletto = has; p.y -= px(120); p.ground = 'aria'; const ev = run(s, 40); assert.equal(ev.includes('stomp'), has); assert.equal(ev.includes('hurt'), !has); }
+});
+test('SR-06A mantice: tenendo SALTO si plana', () => {
+  const s = new Sim(plain()), p = s.players[0]!; s.pieces.mantice = true; p.y -= px(200); p.ground = 'aria'; run(s, 60, I({ jump: true })); assert.equal(p.vy, px(2));
+});
+/** porta il giocatore nella prima stanza dello schema */
+const enter = (s: Sim, id = 0): void => { const a = s.level.arenas[id]!, p = s.players[0]!; p.x = px(a.area.l + 100); p.y = px(a.floor); p.ground = 'terra'; run(s, 2); };
+test('SR-090 stanza: si chiude, le note da sole non la colorano, ogni rumore ne riempie una quota, piena si apre', () => {
+  const s = new Sim(ouverture()); s.monsters = []; enter(s); const a = s.level.arenas[0]!, st = s.arenas[0]!;
+  assert.equal(st.phase, 'attiva'); assert.equal(s.closedDoors().length, 3); // porta, uscita, uscita della stanza finale
+  const painted = (): number => { let n = 0; for (let y = a.area.t; y < a.area.b; y += CELL) for (let x = a.area.l; x < a.area.r; x += CELL) if (s.paint[Math.floor(y / CELL) * s.cw + Math.floor(x / CELL)]) n++; return n; };
+  s.players[0]!.invuln = 9999; run(s, 20, I({ note: true })); run(s, 10); assert.equal(painted(), 0);
+  let before = 0;
+  for (let k = 0; k < a.need; k++) { while (!s.monsters.some((m) => m.arena === 0)) run(s, 1); s.players[0]!.invuln = 9999; kill(s, s.monsters.find((m) => m.arena === 0)!); const n = painted(); assert.ok(n > before); before = n; }
+  assert.equal(st.phase, 'piena'); assert.equal(st.cells.length, 0); assert.equal(s.closedDoors().length, 1); assert.deepEqual(s.companions.map((c) => c.kind), ['tamburino']);
+});
+const withBand = (kinds: CompanionKind[], need: number): Sim => {
+  const l = plain('cacofonia', 220); l.start = { pieces: [], companions: kinds }; const s = new Sim(l); s.monsters[0]!.need = need; s.monsters[0]!.hp = 3; run(s, 1); return s;
+};
+test('SR-091 il gregario ripete la sua durata un tempo dopo, le altre no', () => {
+  const s = withBand(['tamburino'], 9); run(s, 3, I({ note: true })); let at = 0; for (let k = 1; k < 60 && !at; k++) if (run(s, 1).includes('reply')) at = k; assert.ok(at >= 32 && at <= 37, String(at));
+  const q = withBand(['tamburino'], 9); run(q, 25, I({ note: true })); assert.ok(!run(q, 80).includes('reply'));
+});
+test('SR-092 accordo: una voce sola non basta, due brevi a tempo sì', () => {
+  const s = withBand(['tamburino'], 2); run(s, 3, I({ note: true })); run(s, 29); run(s, 3, I({ note: true })); assert.ok(run(s, 40).includes('chord')); assert.equal(s.monsters[0]!.hp, 2);
+  const q = withBand([], 2); const ev: string[] = []; for (let k = 0; k < 6; k++) { ev.push(...run(q, 3, I({ note: true })), ...run(q, 14)); } assert.ok(!ev.includes('chord')); assert.equal(q.monsters[0]!.hp, 3);
+});
+test('SR-093 gregario scordato: si riprende toccandolo, o torna da solo', () => {
+  for (const touch of [true, false]) {
+    const l = plain('larsen', 300); l.start = { pieces: [], companions: ['tamburino'] }; const s = new Sim(l), c = s.companions[0]!; run(s, 70);
+    c.x = s.monsters[0]!.x; c.y = s.monsters[0]!.y - px(20); c.invuln = 0; run(s, 1); assert.equal(c.state, 'scordato'); s.monsters = [];
+    if (touch) { c.x = s.players[0]!.x; c.y = s.players[0]!.y - px(20); run(s, 1); } else { run(s, 500); assert.equal(c.state, 'scordato'); run(s, 110); }
+    assert.equal(c.state, 'segue');
+  }
+});
+const finish = (make: () => Level, cp: number): Sim => { const s = new Sim(make(), 1, cp), b = new Bot(); if (cp) (b as unknown as { gone: boolean }).gone = true; for (let k = 0; k < 60 * 300 && s.status === 'gioco'; k++) s.step([b.step(s)]); return s; };
+for (const make of LEVELS) {
+  const l = make();
+  test(`SR-011 ${l.name}: si finisce con i soli comandi`, () => {
+    const s = finish(make, 0), p = s.players[0]!;
+    assert.equal(s.status, 'vinto', `fermo a (${(p.x / FP / TILE).toFixed(1)}, ${(p.y / FP / TILE).toFixed(1)}) ritornello ${s.checkpoint} vite ${p.lives}`);
+    console.log(`      bot: ${(s.tick / 60).toFixed(0)} s, rumori ${s.kills}, colore ${(s.colour * 100).toFixed(0)}% (${dynamics(s.colour)}), quarti ${p.health}, vite ${p.lives}`);
+  });
+  test(`SR-013 ${l.name}: si finisce partendo da ogni ritornello`, () => {
+    const bad = l.checkpoints.flatMap((c, i) => (finish(make, i).status === 'vinto' ? [] : [c.name])); assert.deepEqual(bad, []);
+  });
+}
+test('SR-020 stessi comandi, stesso stato', () => {
+  for (const make of LEVELS) { const go = (): string => { const s = new Sim(make()), b = new Bot(); for (let k = 0; k < 3500; k++) s.step([b.step(s)]); return s.hash(); }; assert.equal(go(), go()); }
+});
+test('SR-100 palestra: ogni elemento ha una postazione, su terreno e lontana dai rumori', () => {
+  const l = palestra(), kinds = new Set(l.monsters.map((m) => m.kind));
+  for (const k of Object.keys(MONSTERS) as MonsterKind[]) assert.ok(kinds.has(k), k);
+  assert.deepEqual([...new Set(l.drums.map((d) => d.kind))].sort(), ['cassa', 'rullante']); assert.ok(l.strings.length && l.arenas.length);
+  assert.ok(l.keys.some((k) => k.mode === 'altalena') && l.keys.some((k) => k.mode === 'tempo')); assert.ok(l.horns.some((h) => h.dir === 'su') && l.horns.some((h) => h.dir === 'giu'));
+  assert.ok(l.monsters.every((m) => m.again));
+  l.checkpoints.forEach((c, i) => {
+    const s = new Sim(palestra()); s.visit(i); const ev = run(s, 240); const p = s.players[0]!;
+    assert.equal(p.ground, 'terra', c.name); assert.equal(p.checkpoint, i, c.name); assert.ok(Math.abs(p.x - px(c.x)) < px(4), c.name);
+    if (!l.arenas.some((a) => a.cp === i) && c.name !== 'Accordo') assert.ok(!ev.includes('hurt'), c.name);
+  });
+});
+test('SR-101 palestra: nessuna perdita, rumori che tornano, stanza che si ripete', () => {
+  const s = new Sim(palestra()), p = s.players[0]!, n = s.monsters.length;
+  for (let k = 0; k < 6; k++) { p.y = px(s.level.h * TILE + 100); p.ground = 'aria'; run(s, 40); } assert.equal(p.health, 4); assert.equal(p.lives, 3); assert.equal(s.status, 'gioco');
+  kill(s, s.monsters[0]!); assert.equal(s.monsters.length, n - 1); run(s, 95); assert.equal(s.monsters.length, n);
+  enter(s); assert.equal(s.arenas[0]!.phase, 'attiva'); s.visit(0); assert.equal(s.arenas[0]!.phase, 'attesa'); assert.equal(s.monsters.length, n);
+});
+test('SR-102 gli aiuti restano spenti negli schemi', () => {
+  for (const make of LEVELS) assert.deepEqual(new Sim(make()).aids, { safe: false, energy: false, rests: false });
+});
+test('SR-012 in due: chi resta indietro raggiunge il compagno, e la stanza prende entrambi', () => {
+  const s = new Sim(ouverture(), 2); s.monsters = []; const [a, b] = s.players as [typeof s.players[0], typeof s.players[0]];
+  a!.x = px(36 * TILE); a!.y = px(60 * TILE); run(s, 2); assert.ok(Math.abs(a!.x - b!.x) < px(40));
+  b!.x -= px(200); enter(s); const r = s.level.arenas[0]!.area; assert.ok(b!.x / FP > r.l);
+});
+test('SR-070 preset senza conflitti e senza tasti vietati', () => {
+  for (const id of Object.keys(PRESETS) as PresetId[]) {
+    const maps = PRESETS[id].keys;
+    maps.forEach((m, p) => ACTIONS.forEach((a) => m[a].forEach((c) => { assert.equal(findConflict(maps, p, a, c), null); assert.ok(!FORBIDDEN.test(c)); })));
+  }
+});
+test('SR-071 ultima direzione premuta vince', () => {
+  const m = PRESETS.classico.keys[0];
+  assert.ok(readKeys(m, new Set(['ArrowLeft', 'ArrowRight'])).right); assert.ok(readKeys(m, new Set(['ArrowRight', 'ArrowLeft'])).left);
+});
+test('SR-072 rimappatura con conflitto: scambio', () => {
+  const maps: KeyMap[] = [defaults().solo]; bind(maps, 0, 'note', 0, 'KeyZ');
+  assert.equal(maps[0]!.note[0], 'KeyZ'); assert.equal(maps[0]!.jump[0], 'KeyX');
+});
+test('SR-073 impostazioni corrotte o di altra versione: predefiniti', () => {
+  assert.deepEqual(parseSettings('{rotto'), defaults()); assert.deepEqual(parseSettings('{"version":9}'), defaults());
+  assert.deepEqual(parseSettings(JSON.stringify(defaults())), defaults());
+});
+test('SR-022 game/ non importa né rendering, né audio, né DOM', () => {
+  for (const f of readdirSync('src/game')) {
+    const src = readFileSync(`src/game/${f}`, 'utf8');
+    assert.ok(!/from '\.\.\//.test(src), f); assert.ok(!/\b(document|window|Math\.random|performance)\b/.test(src), f);
+  }
+});
+console.log(`\n${done} superati, ${failed} falliti`);
+if (failed) process.exit(1);

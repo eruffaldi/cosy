@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#e4e4e4">
+<title>Controtempo</title>
+<style>
+:root{--ink:#232323;--paper:#f4f4f4;--mid:#5e5e5e;--line:#b9b9b9;--red:#e2493f;--serif:Georgia,"Times New Roman",serif}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;overflow:hidden;background:#d6d6d6;color:var(--ink);font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+#game{position:fixed;inset:0;height:100dvh;touch-action:none}
+canvas{display:block;width:100%;height:100%}
+button,select{font:inherit;color:inherit}
+button{cursor:pointer;min-height:44px;padding:8px 18px;border:2px solid var(--ink);border-radius:4px;background:var(--paper);font-weight:600}
+button:hover{background:#fff}button:active{transform:translateY(1px)}
+button.main{background:var(--ink);color:var(--paper)}button.main:hover{background:#000}
+button.small{min-height:40px;padding:6px 12px;font-size:14px;border-width:1.5px}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+#b-menu{position:absolute;top:calc(8px + env(safe-area-inset-top));right:calc(8px + env(safe-area-inset-right));width:44px;padding:0;display:none;place-items:center;background:rgba(244,244,244,.85)}
+body[data-screen=gioco] #b-menu{display:grid}
+.scr{position:fixed;inset:0;display:grid;overflow:auto;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+.panel{margin:auto;width:min(100%,440px);padding:22px;background:rgba(244,244,244,.95);border:2px solid var(--ink);border-radius:6px}
+#s-titolo{background:linear-gradient(90deg,rgba(236,236,236,.94) 0 34%,rgba(236,236,236,0) 78%)}
+#s-titolo .in{align-self:center;max-width:400px}
+#s-pausa,#s-esito,#s-comandi{background:rgba(214,214,214,.55)}
+h1{margin:0 0 6px;font:italic 700 clamp(44px,9vw,68px)/.95 var(--serif);letter-spacing:-.02em}
+h2{margin:0 0 14px;font:italic 700 28px/1.1 var(--serif)}h3{margin:20px 0 8px;font-size:15px}
+.lead{margin:0 0 18px;max-width:30ch;font-size:17px}
+.col{display:grid;gap:10px}.row{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.line{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:44px}
+.line input[type=range]{flex:0 1 200px;accent-color:var(--ink)}.line input[type=checkbox]{width:22px;height:22px;accent-color:var(--ink)}
+select{max-width:220px;min-height:44px;padding:6px 10px;border:2px solid var(--ink);border-radius:4px;background:var(--paper)}
+.summary{margin-top:14px;font-size:13px;color:var(--mid);white-space:pre-wrap}
+.touching .summary{display:none}
+#r-dyn{font:italic 700 92px/1 var(--serif);margin:-6px 0 6px}
+#r-score{font-size:28px;font-weight:700;font-variant-numeric:tabular-nums}
+#s-comandi .panel{width:min(100%,560px)}
+.head{display:flex;justify-content:space-between;align-items:start;gap:12px}
+.seg{display:flex}.seg button{flex:1;border-radius:0;padding-inline:8px}.seg button:first-child{border-right:0;border-radius:4px 0 0 4px}.seg button:last-child{border-radius:0 4px 4px 0}
+.seg [aria-pressed=true]{background:var(--ink);color:var(--paper)}
+.note{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-height:44px;font-size:14px;font-weight:600}
+.bind{display:flex;align-items:center;gap:12px;padding:5px 0;border-top:1px solid var(--line)}
+.lamp{flex:0 0 84px;padding:4px 8px;border-radius:3px;font-size:15px}.lamp.on{background:var(--red);color:#fff}
+.keys{display:flex;flex-wrap:wrap;gap:6px}.key{min-width:44px;padding:4px 10px;border-width:1.5px;font-size:14px}.key.add{color:var(--mid);border-style:dashed}
+.dim{margin:4px 0;font-size:13px;color:var(--mid);overflow-wrap:anywhere}
+#touch{position:absolute;inset:0;display:none;touch-action:none;--b:calc(70px*var(--k,1));--e:calc(14px + env(safe-area-inset-left));--f:calc(14px + env(safe-area-inset-right))}
+.touching[data-screen=gioco] #touch,[data-screen=sposta] #touch{display:block}
+.tb{position:absolute;width:var(--b);height:var(--b);padding:0;border-radius:50%;background:rgba(244,244,244,.62);border:2px solid rgba(35,35,35,.75);display:grid;place-items:center;pointer-events:none;bottom:calc(16px + env(safe-area-inset-bottom))}
+.tb svg{width:46%;fill:var(--ink)}.tb.on{background:var(--ink)}.tb.on svg{fill:var(--paper)}
+.tb-left{left:var(--e)}.tb-right{left:calc(var(--e) + var(--b) + 10px)}
+.tb-jump{right:var(--f)}.tb-note{right:calc(var(--f) + var(--b) + 10px)}.tb-rest{right:calc(var(--f) + var(--b)*.5 + 5px);bottom:calc(24px + var(--b) + env(safe-area-inset-bottom))}
+.mirror .tb-left{left:auto;right:calc(var(--f) + var(--b) + 10px)}.mirror .tb-right{left:auto;right:var(--f)}
+.mirror .tb-jump{right:auto;left:var(--e)}.mirror .tb-note{right:auto;left:calc(var(--e) + var(--b) + 10px)}.mirror .tb-rest{right:auto;left:calc(var(--e) + var(--b)*.5 + 5px)}
+#s-sposta{inset:0 0 auto;display:flex;justify-content:center;align-items:center;gap:12px}
+#gym{position:absolute;top:calc(8px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:none;justify-items:center;gap:4px}
+[data-screen=gioco] #gym{display:grid}.gymrow{display:flex;gap:4px}.gymrow button{width:44px;padding:0;font-size:20px}.gymrow select{width:150px}
+.read{padding:3px 10px;border-radius:4px;background:rgba(244,244,244,.9);font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;text-align:center;white-space:nowrap}
+.seg.three button{border-radius:0;border-right:0}.seg.three button:first-child{border-radius:4px 0 0 4px}.seg.three button:last-child{border-right:2px solid var(--ink);border-radius:0 4px 4px 0}
+#boot{position:fixed;inset:0;display:grid;place-items:center;font:italic 700 28px var(--serif);background:#e4e4e4}
+@media (orientation:portrait){#gym{top:calc(66px + env(safe-area-inset-top))}.touching canvas{height:calc(100% - 210px)}.touching #game{background:#d6d6d6}#touch{--b:calc(76px*var(--k,1))}
+#s-titolo{background:linear-gradient(0deg,rgba(236,236,236,.96) 0 52%,rgba(236,236,236,0) 82%)}#s-titolo .in{align-self:end;width:100%;padding-bottom:12px}}
+@media (max-height:460px){#s-titolo .in{max-width:none;width:min(100%,520px)}#s-titolo .col{grid-template-columns:1fr 1fr}#s-titolo .lead{margin-bottom:12px}h1{font-size:48px}.panel{padding:16px}#s-esito .panel{display:grid;grid-template-columns:auto 1fr;column-gap:24px}#s-esito h2,#s-esito .row{grid-column:1/-1}#r-dyn{grid-row:span 2}}
+</style>
+</head>
+<body data-screen="titolo">
+<div id="game"><canvas id="c" aria-label="Area di gioco"></canvas><div id="touch"></div><div id="gym" hidden></div><button id="b-menu" type="button" aria-label="Sospendi la partita"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 2h4v14H3zM11 2h4v14h-4z"/></svg></button></div>
+<main id="s-titolo" class="scr" hidden><div class="in">
+<h1>Controtempo</h1><p class="lead">Il mondo è pieno di rumore. Suona per intonarlo.</p>
+<div class="col"><button id="b-1" class="main" type="button" data-focus>Gioca</button><button id="b-2" type="button">Gioca in due</button><button id="b-gym" type="button">Palestra</button><button id="b-controls" type="button">Comandi</button><label class="line">Parti da <select id="start"></select></label></div>
+<div class="summary"></div></div></main>
+<section id="s-pausa" class="scr" hidden><div class="panel"><h2>Partita sospesa</h2><div class="col"><button id="b-resume" class="main" type="button" data-focus>Riprendi</button><button id="b-restart" type="button">Ricomincia</button><button id="b-controls2" type="button">Comandi</button><button id="b-quit" type="button">Esci al titolo</button></div><div id="gym-opts" hidden></div><div class="summary"></div></div></section>
+<section id="s-comandi" class="scr" hidden><div class="panel"><div class="head"><h2>Comandi</h2><button id="b-back" class="small" type="button">Chiudi</button></div><div id="controls-body"></div></div></section>
+<section id="s-esito" class="scr" hidden><div class="panel"><h2 id="r-title"></h2><div id="r-dyn"></div><div id="r-score"></div><div id="r-stats"></div><div class="row"><button id="b-next" class="main" type="button" hidden></button><button id="b-again" class="main" type="button" data-focus>Rigioca</button><button id="b-title" type="button">Titolo</button></div></div></section>
+<section id="s-sposta" class="scr" hidden><strong>Trascina i pulsanti</strong><button id="b-done" class="small" type="button">Fine</button></section>
+<div id="boot">Controtempo</div>
+<!--PAYLOAD-->
+<script>
+addEventListener('DOMContentLoaded',function(){requestAnimationFrame(function(){setTimeout(function(){
+var e=document.getElementById('app-payload'),b=atob(e.textContent.trim()),u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);
+var s=document.createElement('script');s.textContent=new TextDecoder().decode(u);e.remove();document.body.appendChild(s);document.getElementById('boot').remove();
+},0)})});
+</script>
+</body>
+</html>

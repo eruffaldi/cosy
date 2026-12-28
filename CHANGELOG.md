@@ -1,0 +1,31 @@
+# Changelog
+
+## 0.4.0 (2026-12-28)
+- Palestra: 15 postazioni, una per ogni rumore e meccanica, con salto diretto e ripristino.
+- Lettura in tempo reale: nota suonata, anticipo o ritardo sul tempo, effetto ottenuto.
+- Opzioni di prova: velocità 50, 75 e 100%, danni, pause e note infinite, sagome di contatto, pezzi e gregari attivabili.
+
+## 0.3.0 (2026-12-28)
+- Tre schemi: Ouverture (percussioni), Ottantotto (pianoforte), Fanfara (corde e ottoni), giocabili in sequenza o da qualunque ritornello.
+- I nemici sono rumori: Crepitio, Ronzio (era il Metronomo), Fischio, Larsen (era l'Eco), Rumore bianco (era il Sordo), Cacofonia. Intonati, diventano note.
+- Il Larsen si batte anche senza pausa: due note di durata diversa, una subito dopo l'altra.
+- La pausa è un oggetto: si raccoglie (al massimo due), si usa una volta e dura una battuta.
+- La tinta dipende dalla durata, la sfumatura dall'altezza.
+- Stanze silenziose da riempire di colore, che poi si aprono o fanno salire.
+- Pianoforte: tasti ad altalena e tasti a tempo.
+- Gregari: tamburino, violino, trombone. Ripetono la loro durata un tempo dopo, si scordano se colpiti.
+- Accordi: la Cacofonia cede solo a più voci insieme.
+- Pezzi nuovi: martelletto (rimbalzo sui rumori), mantice (planata). Trombe che sollevano.
+- Corretto: in cima a una corda si poteva sprofondare di una casella nel terreno.
+
+## 0.1.1 (2026-12-28)
+- Torre più facile: mensole a 4 tile invece di 5, doppio salto sempre a piena altezza anche con un tocco breve.
+- L'Eco della torre non è più sulla traiettoria del salto: si colpisce stando sulla mensola.
+- Corretto: PAUSA premuta subito dopo una NOTA breve andava persa, rendendo l'Eco più difficile del voluto.
+
+## 0.1.0 (2026-12-28)
+Primo schema giocabile, "Ouverture".
+- Quattro note-lama, pausa che ferma il mondo, energia in 4/4, bonus a tempo.
+- Mostri: Metronomo, Eco, Sordo. Terreno: grancassa, rullante, corda, trombe.
+- Primo pezzo dello strumento: timpano, doppio salto.
+- Colore permanente, voto in dinamica, uno o due giocatori, scelta del punto di partenza.
