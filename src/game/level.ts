@@ -9,7 +9,9 @@ export interface HornDef { x: number; y: number; dir: 'giu' | 'sinistra' | 'su';
 export interface MonsterDef { kind: MonsterKind; x: number; y: number; min: number; max: number; phase: number; perch?: number; again?: boolean }
 /** Fori e zattera usano la stessa meccanica dei tasti: `foro` si apre a tempo, `zattera` scende con la sua stanza.
  *  Tasti: altalena (giù quello premuto, su gli altri), tempo (alternati sul ritmo), ascensore (sale se premuto, dopo l'arena). */
-export interface KeysDef { mode: 'altalena' | 'tempo' | 'ascensore' | 'foro' | 'zattera'; offset?: number; x: number; y: number; n: number; w: number; h: number; travel: number; arena?: number }
+export interface KeysDef { mode: 'altalena' | 'tempo' | 'ascensore' | 'foro' | 'zattera'; offset?: number;
+  /** fori: tick di chiusura per battuta, 64 se assente */
+  closed?: number; x: number; y: number; n: number; w: number; h: number; travel: number; arena?: number }
 export interface Rect { l: number; t: number; r: number; b: number }
 export interface ArenaDef {
   /** area da riempire, px */
@@ -122,7 +124,7 @@ class Pen {
     return this;
   }
   /** coperchio che si apre per mezza battuta */
-  foro(dx: number, dy: number, w: number, offset = 0): this { this.l.keys.push({ mode: 'foro', ...this.p(dx, dy), n: 1, w: w * T, h: 0.5 * T, travel: 0, offset }); return this; }
+  foro(dx: number, dy: number, w: number, offset = 0, closed = 64): this { this.l.keys.push({ mode: 'foro', ...this.p(dx, dy), n: 1, w: w * T, h: 0.5 * T, travel: 0, offset, closed }); return this; }
   seal(dx: number, ask: NoteKind): this { this.l.seals.push({ ...this.p(dx, 0), h: 12 * T, ask, cp: this.l.checkpoints.length - 1 }); return this; }
   stand(dx: number, dy: number): this { this.l.stands.push(this.p(dx, dy)); return this; }
   chase(dx0: number, dx1: number, from: number, top: number, escort = false): this {
@@ -133,7 +135,7 @@ class Pen {
     this.fill(0, 0, 13, DEPTH - 1).fill(0, -4 * n - 8, 0, -6).fill(14, -4 * n, 15, DEPTH - 1);
     for (let i = 1; i < n; i++) {
       const right = i % 2 === 1, a = right ? 7 : 1;
-      if (lids.includes(i)) this.foro(a, -4 * i, 6, (i * 40) % 128); else this.ledge(a, right ? 13 : 6, -4 * i);
+      if (lids.includes(i)) this.foro(a, -4 * i, 6, (i * 40) % 128, 88); else this.ledge(a, right ? 13 : 6, -4 * i);
       this.way(right ? 9 : 5, -4 * i, 'salta');
       if (i === mid) this.cp(midName, right ? 11 : 3, -4 * i).way(right ? 9 : 5, -4 * i);
     }

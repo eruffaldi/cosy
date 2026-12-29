@@ -179,6 +179,12 @@ test('SR-092 accordo: una voce sola non basta, due brevi a tempo sì', () => {
   const s = withBand(['tamburino'], 2); run(s, 3, I({ note: true })); run(s, 29); run(s, 3, I({ note: true })); assert.ok(run(s, 40).includes('chord')); assert.equal(s.monsters[0]!.hp, 2);
   const q = withBand([], 2); const ev: string[] = []; for (let k = 0; k < 6; k++) { ev.push(...run(q, 3, I({ note: true })), ...run(q, 14)); } assert.ok(!ev.includes('chord')); assert.equal(q.monsters[0]!.hp, 3);
 });
+test('SR-092 tre voci: la finestra è di un secondo', () => {
+  for (const [gap, ok] of [[28, true], [31, false]] as const) {
+    const s = withBand([], 3), hit = (voice: string): void => { (s as unknown as { chord(m: Monster, h: object): void }).chord(s.monsters[0]!, { kind: 'semicroma', pitch: 1, onBeat: false, noteId: 1, voice }); };
+    hit('violino'); run(s, gap); hit('tamburino'); run(s, gap); hit('g0'); assert.equal(s.monsters[0]!.hp, ok ? 2 : 3);
+  }
+});
 test('SR-093 gregario scordato: si riprende toccandolo, o torna da solo', () => {
   for (const touch of [true, false]) {
     const l = plain('larsen', 300); l.start = { pieces: [], companions: ['tamburino'] }; const s = new Sim(l), c = s.companions[0]!; run(s, 70);
@@ -191,6 +197,10 @@ test('SR-110 foro: chiuso regge, aperto lascia cadere, mezza battuta ciascuno', 
   const l = respiro(); l.monsters = []; const g = l.keys.findIndex((k) => k.mode === 'foro'), d = l.keys[g]!, s = new Sim(l), p = s.players[0]!;
   let open = 0; for (let b = 0; b < BAR; b++) if (lidOpen(d, b)) open++; assert.equal(open, 64);
   Object.assign(p, { x: px(d.x + d.w / 2), y: px(d.y), ground: 'tasto' }); run(s, 40); assert.equal(p.y, px(d.y)); run(s, 60); assert.ok(p.y > px(d.y + 40));
+});
+test('SR-110 nella salita di Canne le mensole che si aprono reggono più a lungo', () => {
+  const lids = canne().keys.filter((k) => k.mode === 'foro'); assert.equal(lids.length, 2);
+  for (const d of lids) { let shut = 0; for (let b = 0; b < BAR; b++) if (!lidOpen(d, b)) shut++; assert.equal(shut, 88); }
 });
 test('SR-111 la stanza scende di un gradino a ogni rumore, fino all’uscita', () => {
   const s = new Sim(respiro(), 1, 2), a = s.level.arenas[0]!, g = s.level.keys.findIndex((k) => k.mode === 'zattera'), d = s.level.keys[g]!, p = s.players[0]!;

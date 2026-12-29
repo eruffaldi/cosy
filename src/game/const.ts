@@ -48,7 +48,7 @@ export const GLIDE = px(2);
 /** Larsen: tempo entro cui una nota diversa lo satura, poi restituisce la prima. */
 export const ECHO_WAIT = 48;
 /** Accordo: voci diverse entro questa finestra. */
-export const CHORD_WINDOW = 36;
+export const CHORD_WINDOW = 60; // un secondo
 /** Due voci della stessa durata, per sigilli e richieste precise. */
 export const DUET_WINDOW = 60;
 export const MAX_BAND = 3;

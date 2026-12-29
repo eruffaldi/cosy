@@ -1,4 +1,4 @@
-import { BAR, CELL, DETUNED, ENERGY_MAX, FP, HAND, INVULN, MAX_HEALTH, QUARTER, REST_TICKS, SPAWN_TICKS, TILE } from '../game/const.ts';
+import { BAR, CELL, CHORD_WINDOW, DETUNED, DUET_WINDOW, ENERGY_MAX, FP, HAND, INVULN, MAX_HEALTH, QUARTER, REST_TICKS, SPAWN_TICKS, TILE } from '../game/const.ts';
 import { tileAt, type Giant, type HornDef } from '../game/level.ts';
 import { covered, hornRect, hornState, humOpen, type Sim } from '../game/sim.ts';
 import {
@@ -423,7 +423,7 @@ export class Renderer {
       if (d.x + d.n * d.w < L || d.x > L + this.vw) return;
       for (let k = 0; k < d.n; k++) {
         const x = d.x + k * d.w, y = d.y + sim.keyOff[gi]![k]! / FP, on = sim.keyDown[gi]!.includes(k);
-        if (d.mode === 'foro') { this.drawLid(x, y, d.w, (sim.beat + (d.offset ?? 0)) % BAR); continue; }
+        if (d.mode === 'foro') { this.drawLid(x, y, d.w, (sim.beat + (d.offset ?? 0)) % BAR, d.closed ?? 64); continue; }
         if (d.mode === 'zattera') {
           g.fillStyle = '#e4e4e4'; g.strokeStyle = INK; g.lineWidth = 3; g.fillRect(x, y, d.w, d.h); g.strokeRect(x, y, d.w, d.h);
           g.fillStyle = INK; for (let q = CELL; q < d.w; q += CELL) g.fillRect(x + q - 1, y + 2, 2, d.h - 4);
@@ -446,11 +446,11 @@ export class Renderer {
   }
 
   /** coperchio da chiave di flauto: trema prima di aprirsi, aperto si ribalta ai lati */
-  private drawLid(x: number, y: number, w: number, k: number): void {
-    const g = this.g, open = k >= 64, warn = !open && k > 38;
+  private drawLid(x: number, y: number, w: number, k: number, closed: number): void {
+    const g = this.g, open = k >= closed, warn = !open && k > closed - 26;
     g.strokeStyle = INK; g.lineWidth = 3;
     if (open) {
-      const f = Math.min(1, (k - 64) / 6);
+      const f = Math.min(1, (k - closed) / 6);
       for (const s of [0, 1]) { g.save(); g.translate(x + s * w, y + 3); g.rotate((s ? -1 : 1) * f * 1.4); g.fillStyle = MID; g.fillRect(s ? -w * 0.32 : 0, 0, w * 0.32, 9); g.strokeRect(s ? -w * 0.32 : 0, 0, w * 0.32, 9); g.restore(); }
       return;
     }
@@ -586,9 +586,9 @@ export class Renderer {
         if (!st && k > 180 && m.escort) { g.globalAlpha = (k - 180) / 44; g.fillStyle = INK; g.beginPath(); g.arc(0, 0, 18, 0, 7); g.fill(); g.globalAlpha = 1; }
         else if (!st && k > 180) { g.globalAlpha = (k - 180) / 44; g.fillStyle = INK; g.beginPath(); g.arc(m.face * 58, 58, 16, 0, 7); g.arc(m.face * 58, -64, 16, 0, 7); g.fill(); g.globalAlpha = 1; }
         // voci richieste per l'accordo, accese da quelle arrivate
-        const ask = sim.askOf(m), live = m.voices.filter((v) => sim.tick - v.t <= (ask ? 60 : 36)).length;
+        const ask = sim.askOf(m), live = m.voices.filter((v) => sim.tick - v.t <= (ask ? DUET_WINDOW : CHORD_WINDOW)).length;
         if (ask) {
-          const got = covered(m.voices.filter((v) => sim.tick - v.t <= 60), ask);
+          const got = covered(m.voices.filter((v) => sim.tick - v.t <= DUET_WINDOW), ask);
           ask.forEach((k2, i) => {
             g.fillStyle = i < got ? kindColour(k2) : WHITE; g.strokeStyle = INK; g.lineWidth = 3; g.beginPath(); g.arc((i - (ask.length - 1) / 2) * 54, -112, 24, 0, 7); g.fill(); g.stroke();
             g.save(); g.translate((i - (ask.length - 1) / 2) * 54 - 3, -104); this.noteShape(k2, 8, kindColour(k2)); g.restore();

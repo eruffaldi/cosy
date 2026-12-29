@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.2 (2026-12-29)
+- Canne: le mensole che si aprono nella salita lunga restano chiuse circa 1,5 secondi invece di 1.
+- Accordo più facile: le voci devono arrivare entro un secondo invece di 0,6. I cerchi sopra la Cacofonia restano accesi altrettanto.
+
 ## 0.5.1 (2026-12-29)
 - About nella schermata iniziale, Palestra in fondo a Opzioni.
 

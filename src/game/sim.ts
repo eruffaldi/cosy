@@ -28,8 +28,8 @@ export function humOpen(beat: number, phase: number): boolean {
   return k <= 12 || k >= 52;
 }
 
-/** Il foro è aperto mezza battuta su una. */
-export const lidOpen = (d: KeysDef, beat: number): boolean => (beat + (d.offset ?? 0)) % BAR >= 64;
+/** Il foro è aperto mezza battuta su una, o meno se `closed` lo dice. */
+export const lidOpen = (d: KeysDef, beat: number): boolean => (beat + (d.offset ?? 0)) % BAR >= (d.closed ?? 64);
 
 /** Quante delle durate richieste sono coperte, ognuna da una voce diversa. */
 export function covered(voices: readonly Heard[], ask: readonly NoteKind[]): number {

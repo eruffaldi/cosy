@@ -63,13 +63,13 @@ I test citati per ID sono in `src/tests/app.test.ts`. "Manuale" = da verificare 
 | SR-075 | I pulsanti touch shall essere specchiabili, ridimensionabili e spostabili | UR-07 | ui/touch.ts | Manuale |
 | SR-090 | Una stanza shall chiudersi, non trattenere il colore delle note, riempirsi di una quota per rumore intonato e aprirsi piena | UR-10 | game/sim.ts | Test |
 | SR-091 | Ogni gregario shall ripetere solo la propria durata, 32 tick dopo | UR-11 | game/sim.ts | Test |
-| SR-092 | La Cacofonia shall cedere solo a N voci diverse entro 36 tick | UR-11 | game/sim.ts | Test |
+| SR-092 | La Cacofonia shall cedere solo a N voci diverse entro 60 tick (un secondo) | UR-11 | game/sim.ts | Test |
 | SR-093 | Un gregario scordato shall tornare al tocco o da solo entro 600 tick | UR-11 | game/sim.ts | Test |
 | SR-100 | La palestra shall avere una postazione raggiungibile direttamente per ogni rumore e meccanica | UR-13 | game/level.ts, ui/gym.ts | Test |
 | SR-101 | In palestra danni e cadute shall non togliere vita, i rumori shall ricomparire, le stanze ripetersi | UR-13 | game/sim.ts | Test |
 | SR-102 | Gli aiuti della palestra shall restare spenti negli schemi | UR-13 | game/sim.ts | Test |
 | SR-103 | La palestra shall mostrare valore della nota, scarto dal tempo ed effetto, e offrire velocità 50, 75 e 100% | UR-13 | ui/gym.ts | Manuale |
-| SR-110 | Un foro shall reggere da chiuso e lasciar cadere da aperto, mezza battuta ciascuno | UR-12 | game/sim.ts | Test |
+| SR-110 | Un foro shall reggere da chiuso e lasciar cadere da aperto, mezza battuta ciascuno; le mensole nella salita di Canne reggono 88 tick su 128 | UR-12 | game/sim.ts | Test |
 | SR-111 | La stanza che scende shall calare di un gradino per rumore intonato, fino all'uscita | UR-10 | game/sim.ts | Test |
 | SR-112 | Al massimo tre gregari; il leggio shall scambiare l'ultimo della fila con chi aspetta, una volta per passaggio | UR-11 | game/sim.ts | Test |
 | SR-113 | Un sigillo shall aprirsi solo con due voci della durata richiesta entro 60 tick | UR-11 | game/sim.ts | Test |
