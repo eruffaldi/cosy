@@ -53,6 +53,15 @@ export const CHORD_WINDOW = 60; // un secondo
 export const DUET_WINDOW = 60;
 export const MAX_BAND = 3;
 /** Silenzio che sale: velocità piena, px/tick. Sul colore scende fino al 30%. */
+/** Acqua: gravità, caduta massima e bracciata. */
+export const WATER_G = 36;
+export const WATER_FALL = px(2);
+export const STROKE_V = px(-4.6);
+/** Swing: l'ottavo in levare cade a due terzi del tempo; i tasti stanno su più a lungo in battere. */
+export const OFFBEAT = 21;
+export const SWING_CUT = 76;
+export const FRAG_SCORE = 500;
+export const FRAG_ALL = 3000;
 export const SILENCE = 0.42;
 export const REPLY = QUARTER; // il gregario risponde un tempo dopo
 export const DETUNED = 600;

@@ -1,11 +1,11 @@
 import {
   ACCEL, BAR, BEAT_WINDOW, CELL, CHORD_WINDOW, COYOTE, DETUNED, DOUBLE_V, DRUM_GRACE, DUET_WINDOW, ECHO_WAIT, ENERGY_DRAIN, ENERGY_MAX,
-  ENERGY_MIN, ENERGY_REGEN, FP, GLIDE, GRAVITY, HAND, INVULN, JUMP_BUFFER, JUMP_CUT, JUMP_V, MAX_BAND, MAX_FALL, MAX_HEALTH, MAX_RESTS,
-  PLAYER_H, PLAYER_W, QUARTER, REGEN_DELAY, REPLY, REST_TICKS, RUN, RUN_PLAYING, SILENCE, SPAWN_TICKS, START_LIVES, TILE, px,
+  ENERGY_MIN, ENERGY_REGEN, FP, FRAG_ALL, FRAG_SCORE, GLIDE, GRAVITY, HAND, INVULN, JUMP_BUFFER, JUMP_CUT, JUMP_V, MAX_BAND, MAX_FALL, MAX_HEALTH, MAX_RESTS, OFFBEAT,
+  PLAYER_H, PLAYER_W, QUARTER, REGEN_DELAY, REPLY, REST_TICKS, RUN, RUN_PLAYING, SILENCE, SPAWN_TICKS, START_LIVES, STROKE_V, SWING_CUT, TILE, WATER_FALL, WATER_G, px,
 } from './const.ts';
-import { stringY, surfaceCells, tileAt, type ArenaDef, type HornDef, type KeysDef, type Level, type MonsterDef, type Rect } from './level.ts';
+import { stringY, surfaceCells, tileAt, type ArenaDef, type HornDef, type KeysDef, type Level, type MonsterDef, type Rect, type SwingDef } from './level.ts';
 import {
-  MONSTERS, NOTES, NO_INPUT, noteForHold, REPLIES, tintOf,
+  MONSTERS, NOTES, NO_INPUT, NOTE_ORDER, noteForHold, REPLIES, tintOf,
   type Companion, type CompanionKind, type GameEvent, type Heard, type Input, type Monster, type NoteKind, type Piece, type Player, type Shot, type Vec, type Voice,
 } from './types.ts';
 
@@ -35,6 +35,21 @@ export const lidOpen = (d: KeysDef, beat: number): boolean => (beat + (d.offset 
 export function covered(voices: readonly Heard[], ask: readonly NoteKind[]): number {
   const left = [...voices];
   return ask.filter((k) => { const i = left.findIndex((v) => v.k === k); if (i < 0) return false; left.splice(i, 1); return true; }).length;
+}
+
+/** Il tasto è su? In swing i pari stanno su più a lungo dei dispari. */
+export const keyUp = (l: Level, beat: number, k: number): boolean => (beat % BAR < (l.shuffle ? SWING_CUT : 64)) === (k % 2 === 0);
+
+/** Scarto in tick dal punto che dà il bonus: il battere, o il levare in swing. */
+export function beatOffset(l: Level, beat: number): number {
+  const k = (beat - (l.shuffle ? OFFBEAT : 0) + QUARTER * 4) % QUARTER;
+  return k <= QUARTER / 2 ? k : k - QUARTER;
+}
+
+/** Pedana del pendolo: centro e piano (FP). Una battuta per lato, rallenta agli estremi. */
+export function swingAt(d: SwingDef, beat: number): Vec {
+  const t = ((beat + d.phase) % (BAR * 2)) / BAR, q = t < 1 ? t : 2 - t, dx = d.reach * (2 * q * q * (3 - 2 * q) - 1);
+  return { x: px(d.x + dx), y: px(d.y + Math.sqrt(d.len * d.len - dx * dx)) };
 }
 
 export function hornState(h: HornDef, beat: number): HornState {
@@ -82,6 +97,9 @@ export class Sim {
   seals: { open: boolean; voices: Heard[]; t: number }[];
   chases: { y: number; state: 'fermo' | 'sale' | 'finito' }[];
   escortHits = 0;
+  /** pendoli: posizione attuale e spostamento dell'ultimo tick */
+  swings: Vec[]; private swingBy: Vec[];
+  fragsLeft: boolean[];
   private stolen = false; private atStand = false;
   private readonly counted: Uint8Array;
   arenas: ArenaState[];
@@ -117,13 +135,15 @@ export class Sim {
     this.arenas = level.arenas.map((a) => ({ phase: a.cp < startCheckpoint ? 'piena' : 'attesa', done: a.cp < startCheckpoint ? a.need : 0, next: 0, wait: 0, cells: [], total: 1 }));
     this.seals = level.seals.map((s) => ({ open: s.cp < startCheckpoint, voices: [], t: 0 }));
     this.chases = level.chases.map((c) => ({ y: px(c.from), state: 'fermo' }));
+    this.swings = level.swings.map((d) => swingAt(d, 0)); this.swingBy = level.swings.map(() => ({ x: 0, y: 0 }));
+    this.fragsLeft = level.frags.map(() => true);
     this.stolen = level.theft === undefined || startCheckpoint > 0;
     for (const k of level.start.pieces) this.pieces[k] = true;
     if (level.piece && level.piece.cp < startCheckpoint) this.pieces[level.piece.kind] = true;
     const cp = level.checkpoints[startCheckpoint] ?? level.checkpoints[0]!;
     for (let i = 0; i < playerCount; i++) {
       this.players.push({
-        id: i as 0 | 1, x: px(cp.x - i * 30), y: px(cp.y), vx: 0, vy: 0, face: 1, ground: 'terra', stringId: -1,
+        id: i as 0 | 1, x: px(cp.x - i * 30), y: px(cp.y), vx: 0, vy: 0, face: 1, ground: 'terra', stringId: -1, swingId: -1, wet: false,
         coyote: 0, jumpBuf: 0, fullJump: false, drumId: -1, drumGrace: 0, canDouble: false, hardLanding: 0,
         health: MAX_HEALTH, lives: START_LIVES, invuln: 0, respawn: 0, out: false,
         holding: false, hold: 0, pitch: 0, onBeat: false, bladeHits: [],
@@ -177,6 +197,7 @@ export class Sim {
   }
 
   get hasPiece(): boolean { return !this.level.piece || this.pieces[this.level.piece.kind]; }
+  get frags(): number { return this.fragsLeft.filter((q) => !q).length; }
   get frozen(): boolean { return this.players.some((p) => p.resting > 0); }
   get colour(): number { return this.surfaceTotal === 0 ? 0 : this.surfaceDone / this.surfaceTotal; }
   get checkpoint(): number { return Math.max(...this.players.map((p) => p.checkpoint)); }
@@ -188,6 +209,7 @@ export class Sim {
     this.tick++;
     const wasFrozen = this.frozen;
     this.stepKeys();
+    this.level.swings.forEach((d, i) => { const a = this.swings[i]!, b = swingAt(d, this.beat); this.swingBy[i] = { x: b.x - a.x, y: b.y - a.y }; this.swings[i] = b; });
     this.players.forEach((p, i) => this.stepPlayer(p, inputs[i] ?? NO_INPUT));
     if (wasFrozen !== this.frozen) this.events.push({ t: this.frozen ? 'restStart' : 'restStop' });
     if (!this.frozen) {
@@ -373,7 +395,7 @@ export class Sim {
       if (d.mode === 'foro') return;
       const off = this.keyOff[g]!, down = this.keyDown[g]!;
       for (let k = 0; k < d.n; k++) {
-        if (d.mode === 'tempo') off[k] = toward(off[k]!, (Math.floor(this.beat / 64) + k) % 2 === 0 ? 0 : px(d.travel), px(5));
+        if (d.mode === 'tempo') off[k] = toward(off[k]!, keyUp(this.level, this.beat, k) ? 0 : px(d.travel), px(5));
         else if (d.mode === 'altalena') // rilasciati tornano lenti: chi salta trova ancora alto il tasto vicino
           off[k] = toward(off[k]!, down.length === 0 ? 0 : px(down.includes(k) ? d.travel : -d.travel), down.length === 0 ? px(0.4) : px(1.5));
         else if (d.mode === 'zattera') {
@@ -435,12 +457,17 @@ export class Sim {
     if (p.invuln > 0) p.invuln--;
     const stunned = p.invuln > INVULN - 14;
 
+    const was = p.wet;
+    p.wet = this.level.waters.some((w) => w.kind === 'pozza' && inside(scaled(w), p.x, p.y - px(18)));
+    if (was !== p.wet) this.events.push({ t: 'splash', x: p.x, y: p.y - px(20) });
+
     this.stepMusic(p, stunned ? NO_INPUT : inp, press('note') && !stunned, press('rest') && !stunned);
 
     // moto orizzontale
     const dir = stunned ? 0 : (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
     if (dir !== 0 && !p.holding) p.face = dir as 1 | -1;
     let top = p.holding ? RUN_PLAYING : RUN;
+    if (p.wet) top = Math.trunc(top * 0.75);
     if (p.ground === 'corda') {
       const s = this.level.strings[p.stringId]!;
       const down = Math.sign(s.y2 - s.y1) * Math.sign(s.x2 - s.x1);
@@ -465,7 +492,13 @@ export class Sim {
       if (press('jump')) { this.drumBounce(p, p.drumId, true); p.jumpBuf = 0; }
       cutting = false;
     }
-    if (p.jumpBuf > 0 && p.coyote > 0 && !stunned) {
+    if (p.wet && press('jump') && !stunned) {
+      // bracciata; con la testa fuori è un salto vero, per uscire dalla pozza
+      const w = this.level.waters.find((q) => q.kind === 'pozza' && p.x > px(q.l) && p.x < px(q.r) && p.y > px(q.t) && p.y < px(q.b + 40));
+      p.vy = w && p.y - PLAYER_H * FP < px(w.t + 6) ? JUMP_V : STROKE_V;
+      p.ground = 'aria'; p.fullJump = true; p.coyote = 0; p.jumpBuf = 0; p.drumId = -1; p.canDouble = this.pieces.timpano;
+      this.events.push({ t: 'jump', double: false });
+    } else if (p.jumpBuf > 0 && p.coyote > 0 && !stunned) {
       const boost = p.ground === 'corda' && p.hardLanding > 0;
       p.vy = boost ? Math.trunc(JUMP_V * 1.35) : JUMP_V;
       if (p.ground === 'corda') this.pluck(p.stringId, pitchAt(this.level, p.y), 24);
@@ -498,10 +531,9 @@ export class Sim {
     if (!p.holding && p.resting === 0 && p.restBuf > 0) { p.rests--; p.resting = REST_TICKS; p.restBuf = 0; }
     if (!p.holding) {
       if (pressNote && p.energy >= ENERGY_MIN) {
-        const k = this.beat % QUARTER;
         p.holding = true; p.hold = 0; p.bladeHits = []; p.noteId = this.nextId++;
         p.pitch = pitchAt(this.level, p.y);
-        p.onBeat = k <= BEAT_WINDOW || k >= QUARTER - BEAT_WINDOW;
+        p.onBeat = Math.abs(beatOffset(this.level, this.beat)) <= BEAT_WINDOW;
         this.events.push({ t: 'noteStart', player: p.id, pitch: p.pitch, onBeat: p.onBeat });
       }
     }
@@ -587,6 +619,10 @@ export class Sim {
   private moveX(p: Player): void {
     const fromX = p.x;
     p.x = Math.max(HALF_W, p.x + p.vx);
+    if (p.ground === 'pendolo') {
+      const by = this.swingBy[p.swingId]!, s = this.swings[p.swingId]!; p.x += by.x;
+      if (Math.abs(p.x - s.x) < px(this.level.swings[p.swingId]!.w / 2) + HALF_W) p.y = s.y; else { p.ground = 'aria'; p.vy = 0; }
+    }
     if (p.ground === 'corda') {
       const s = this.level.strings[p.stringId]!;
       if (p.x >= s.x1 * FP && p.x <= s.x2 * FP) p.y = stringY(s, p.x);
@@ -611,12 +647,12 @@ export class Sim {
   }
 
   private moveY(p: Player, glide: boolean): void {
-    if (p.ground === 'corda') { p.vy = 0; return; }
+    if (p.ground === 'corda' || p.ground === 'pendolo') { p.vy = 0; return; }
     if (p.ground === 'tasto') {
       const q = this.keyUnder(p.x, p.y, px(14));
       if (q) { this.standOnKey(p, q); return; }
     }
-    p.vy = Math.min(glide ? GLIDE : MAX_FALL, p.vy + GRAVITY);
+    p.vy = p.wet && p.vy > px(-6) ? Math.min(Math.max(p.vy, 0) > WATER_FALL ? p.vy - px(0.6) : WATER_FALL, p.vy + WATER_G) : Math.min(glide ? GLIDE : MAX_FALL, p.vy + GRAVITY);
     const from = p.y, was = p.ground;
     let to = p.y + p.vy;
     if (p.vy < 0) {
@@ -641,6 +677,12 @@ export class Sim {
       const q = this.keyRect(g, k);
       if (p.x + HALF_W <= q.l || p.x - HALF_W >= q.r || from > q.t + px(8) || to < q.t) continue;
       this.standOnKey(p, { g, k, top: q.t });
+      return;
+    }
+    for (let i = 0; i < this.swings.length; i++) {
+      const s = this.swings[i]!;
+      if (Math.abs(p.x - s.x) >= px(this.level.swings[i]!.w / 2) + HALF_W || from > s.y - Math.min(0, this.swingBy[i]!.y) + px(4) || to < s.y) continue;
+      p.y = s.y; p.vy = 0; p.ground = 'pendolo'; p.swingId = i; p.drumId = -1; this.events.push({ t: 'land' });
       return;
     }
     // corde, solo dall'alto
@@ -923,8 +965,7 @@ export class Sim {
     if (ask && !ask.includes(h.kind)) { if (m.clang === 0) { m.clang = 20; this.events.push({ t: 'clang', x: m.x, y }); } return; }
     m.voices = m.voices.filter((q) => q.v !== h.voice && this.tick - q.t <= (ask ? DUET_WINDOW : CHORD_WINDOW));
     m.voices.push({ v: h.voice, t: this.tick, k: h.kind });
-    // in palestra le voci richieste seguono i gregari attivi
-    const need = this.level.gym ? Math.min(3, Math.max(2, 1 + this.companions.length)) : ask ? ask.length : m.need;
+    const need = this.level.gym ? 2 : ask ? ask.length : m.need;
     m.need = need;
     const got = ask ? covered(m.voices, ask) : m.voices.length;
     if (got < need) { this.events.push({ t: 'voice', x: m.x, y, n: got, of: need }); return; }
@@ -956,6 +997,26 @@ export class Sim {
     this.events.push({ t: 'kill', kind: m.kind, x: m.x, y: m.y - px(MONSTERS[m.kind].h / 2), pitch: h.pitch, note: h.kind, score });
   }
 
+  // ---------------------------------------------------------------- acqua
+
+  private wetShot(s: Shot): void {
+    for (const w of this.level.waters) {
+      const r = scaled(w);
+      if (w.kind === 'cascata') {
+        if (s.soaked || !inside(r, s.x, s.y)) continue;
+        s.soaked = true;
+        const next = NOTE_ORDER[Math.min(NOTE_ORDER.length - 1, NOTE_ORDER.indexOf(s.kind) + 1)]!;
+        if (s.from === 'giocatore') s.vx = Math.sign(s.vx) * px(NOTES[next].speed);
+        s.life = Math.max(s.life, Math.trunc(NOTES[next].life * 0.6)); s.kind = next;
+        this.events.push({ t: 'stretch', kind: next, x: s.x, y: s.y });
+      } else if (s.from === 'giocatore' && s.x > r.l && s.x < r.r) {
+        // sopra la pozza affonda, dentro rallenta e risale come una bolla
+        if (s.y < r.t && s.y > r.t - px(110)) s.vy += 30;
+        else if (s.y >= r.t && s.y < r.b) { s.vx = Math.trunc(s.vx * 0.97); s.vy = Math.max(px(-1.6), s.vy - 24); }
+      }
+    }
+  }
+
   // ---------------------------------------------------------------- note in volo
 
   private stepShots(): void {
@@ -973,6 +1034,7 @@ export class Sim {
         continue;
       }
       s.x += s.vx; s.y += s.vy; s.life--;
+      this.wetShot(s);
       const n = NOTES[s.kind];
       const radius = s.onBeat ? n.paint * 1.4 : n.paint;
       this.colourDisc(s.x, s.y, radius, s.pitch, s.kind);
@@ -1027,6 +1089,12 @@ export class Sim {
         if (!this.fermateLeft[i] || p.health >= MAX_HEALTH || !near(f.x, f.y, 26, 40)) return;
         this.fermateLeft[i] = false; p.health++; this.events.push({ t: 'heal' });
       });
+      this.level.frags.forEach((f, i) => {
+        if (!this.fragsLeft[i] || !near(f.x, f.y, 26, 44)) return;
+        this.fragsLeft[i] = false; const n = this.frags, of = this.fragsLeft.length;
+        this.score += FRAG_SCORE + (n === of ? FRAG_ALL : 0);
+        this.events.push({ t: 'frag', n, of, x: px(f.x), y: px(f.y - 26) });
+      });
       this.level.rests.forEach((f, i) => {
         if (!this.restsLeft[i] || p.rests >= MAX_RESTS || !near(f.x, f.y, 26, 40)) return;
         this.restsLeft[i] = false; p.rests++; this.events.push({ t: 'restPick' });
@@ -1073,6 +1141,8 @@ export class Sim {
     for (const c of this.companions) [c.x, c.y, c.t, c.reply].forEach(mix);
     for (const k of this.keyOff) k.forEach(mix);
     for (const c of this.chases) mix(c.y);
+    for (const s of this.swings) mix(s.x);
+    mix(this.frags);
     for (const s of this.shots) [s.x, s.y, s.life].forEach(mix);
     for (const c of this.paint) mix(c);
     return (h >>> 0).toString(16);

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.0 (2026-12-29)
+- Frammenti di spartito: cinque per schema, con una piccola deviazione. 500 punti l'uno, 3000 in più se li prendi tutti.
+- Schema nuovo, Riflessi: pozze in cui si nuota e che tirano giù le note, cascate che le allungano di un valore.
+- Schema nuovo, Swing: pendoli, tasti lungo-corto, musica terzinata, bonus in levare invece che in battere.
+- Tacet diventa l'ottavo schema. Palestra: postazioni Pozza, Cascata e Pendoli.
+
+## 0.5.3 (2026-12-29)
+- Scontri finali più facili: bastano due voci e solo note brevi o medie, mai minime né semibrevi. In Tacet quattro accordi invece di cinque.
+- Palestra: la postazione Accordo segue la stessa regola.
+
 ## 0.5.2 (2026-12-29)
 - Canne: le mensole che si aprono nella salita lunga restano chiuse circa 1,5 secondi invece di 1.
 - Accordo più facile: le voci devono arrivare entro un secondo invece di 0,6. I cerchi sopra la Cacofonia restano accesi altrettanto.

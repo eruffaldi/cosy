@@ -1,4 +1,4 @@
-import { BAR, SIXTEENTH } from '../game/const.ts';
+import { BAR, OFFBEAT, QUARTER, SIXTEENTH } from '../game/const.ts';
 import type { Sim } from '../game/sim.ts';
 import type { CompanionKind, EventType, GameEvent, MonsterKind, NoteKind } from '../game/types.ts';
 
@@ -25,6 +25,14 @@ const SONGS: Readonly<Record<string, Song>> = {
   Canne: {
     chords: [[38, 62, 65, 69], [43, 58, 62, 67], [45, 57, 61, 64], [38, 57, 62, 65]],
     tune: [69, 0, 67, 69, 0, 0, 0, 0, 67, 65, 64, 62, 61, 0, 62, 0, 69, 0, 70, 0, 67, 0, 69, 0, 65, 0, 67, 0, 64, 0, 62, 0],
+  },
+  Riflessi: {
+    chords: [[43, 59, 62, 66], [40, 59, 62, 67], [48, 59, 64, 67], [38, 57, 60, 66]],
+    tune: [74, 0, 0, 78, 0, 0, 79, 0, 0, 0, 74, 0, 0, 71, 0, 0, 76, 0, 0, 79, 0, 0, 83, 0, 0, 0, 78, 0, 0, 74, 0, 0],
+  },
+  Swing: {
+    chords: [[41, 57, 60, 63], [46, 56, 62, 65], [43, 58, 62, 65], [48, 58, 64, 67]],
+    tune: [72, 0, 75, 0, 77, 0, 72, 0, 0, 0, 77, 0, 80, 0, 77, 0, 74, 0, 77, 0, 0, 0, 74, 0, 72, 0, 70, 0, 67, 0, 0, 0],
   },
   Tacet: {
     chords: [[45, 57, 60, 64], [41, 57, 60, 65], [43, 59, 62, 67], [40, 56, 59, 64]],
@@ -117,6 +125,9 @@ export class Audio {
     key: (e, t) => this.pluck(60 + PENTA[e.key % 5]! + 12 * Math.floor(e.key / 5) + (e.group % 2) * 12, t, 0.26),
     reply: (e, t) => { const f = pitchHz(e.pitch); if (e.kind === 'tamburino') this.hiss(t, 0.12, 0.25, 2000, 'highpass', this.master); this.tone(f, t, e.kind === 'trombone' ? 0.8 : 0.35, 0.15, TIMBRE[e.kind], this.master); },
     companion: (e, t) => (e.how === 'scordato' ? [70, 69, 66] : e.how === 'nuovo' ? [67, 72, 76, 79, 84] : [72, 79]).forEach((n, i) => this.tone(hz(n), t + i * 0.09, 0.35, 0.14, TIMBRE[e.kind], this.master)),
+    splash: (_, t) => { this.hiss(t, 0.3, 0.22, 900, 'lowpass', this.master); this.tone(300, t, 0.16, 0.1, 'sine', this.master, 700); },
+    stretch: (e, t) => { this.hiss(t, 0.25, 0.1, 1800, 'bandpass', this.master); this.tone(hz(67 + WAVE[e.kind] * 5), t, 0.5, 0.12, 'sine', this.master, hz(65 + WAVE[e.kind] * 5)); },
+    frag: (e, t) => { for (let i = 0; i < (e.n === e.of ? 6 : 3); i++) this.tone(hz(72 + PENTA[(e.n - 1 + i) % 5]! + 12 * Math.floor((e.n - 1 + i) / 5)), t + i * 0.08, 0.4, 0.14, 'triangle', this.master); },
     restPick: (_, t) => [79, 72].forEach((n, i) => this.tone(hz(n), t + i * 0.09, 0.3, 0.12, 'sine', this.master)),
     noRest: (_, t) => this.tone(110, t, 0.09, 0.12, 'square', this.master),
     spawn: (_, t) => this.hiss(t, 0.35, 0.08, 1500, 'bandpass', this.master),
@@ -174,12 +185,19 @@ export class Audio {
     if (sim.tick % 6 === 0) this.ambience(sim);
     if (sim.frozen || sim.beat % SIXTEENTH !== 0 || sim.beat === this.lastStep) return;
     this.lastStep = sim.beat;
-    const at = Math.max(c.currentTime, this.offset + sim.tick / 60 + 0.03), step = sim.beat / SIXTEENTH, s16 = step % 16;
+    // in swing l'ottavo in levare arriva a due terzi del tempo, i sedicesimi dispari tacciono
+    const step = sim.beat / SIXTEENTH, s16 = step % 16, swung = !!sim.level.shuffle, late = swung && s16 % 4 === 2 ? (OFFBEAT - QUARTER / 2) / 60 : 0;
+    if (swung && s16 % 2 === 1) return;
+    const at = Math.max(c.currentTime, this.offset + sim.tick / 60 + 0.03) + late;
     const song = SONGS[sim.level.name] ?? SONGS['Ouverture']!, has = (k: CompanionKind): boolean => sim.companions.some((q) => q.kind === k && q.state === 'segue');
     const chord = song.chords[Math.floor(sim.beat / BAR) % 4]!, col = sim.colour, o = this.music;
     if (s16 % 8 === 0) this.tone(95, at, 0.22, 0.5, 'sine', o, 42);
     if (s16 % 4 === 0) this.tone(1500, at, 0.03, 0.05, 'square', o);
-    if (s16 % 4 === 0 || s16 === 14) this.tone(hz(chord[0]), at, 0.3, 0.3, 'triangle', o);
+    if (swung) {
+      // contrabbasso che cammina e piatto lungo-corto
+      if (s16 % 4 === 0) this.tone(hz(chord[(s16 / 4) as 0 | 1 | 2 | 3] - (s16 ? 12 : 0)), at, 0.42, 0.34, 'triangle', o);
+      if (s16 % 4 === 0 || s16 % 8 === 6) this.hiss(at, 0.12, 0.07, 8000, 'highpass', o);
+    } else if (s16 % 4 === 0 || s16 === 14) this.tone(hz(chord[0]), at, 0.3, 0.3, 'triangle', o);
     if (col > 0.08 && s16 % 2 === 0) this.hiss(at, s16 % 4 === 2 ? 0.08 : 0.03, 0.09, 7000, 'highpass', o);
     if (col > 0.2 && s16 % 2 === 1) this.tone(hz(chord[1 + (step % 3)]!), at, 0.16, 0.1, 'triangle', o);
     if (col > 0.35 && s16 === 0) for (const n of chord.slice(1)) this.tone(hz(n), at, 1.9, 0.055, 'sawtooth', o);

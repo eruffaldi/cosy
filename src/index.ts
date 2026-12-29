@@ -64,7 +64,7 @@ function result(): void {
   const won = sim.status === 'vinto', c = sim.colour, secs = Math.floor(sim.tick / HZ);
   $('r-title').textContent = won ? `${sim.level.name}, completato` : 'Silenzio';
   $('r-dyn').textContent = won ? dynamics(c) : ''; $('r-dyn').hidden = !won;
-  $('r-stats').textContent = `Colore ${Math.floor(c * 100)}%, rumori intonati ${sim.kills}, tempo ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
+  $('r-stats').textContent = `Colore ${Math.floor(c * 100)}%, spartito ${sim.frags} di ${sim.level.frags.length}, rumori intonati ${sim.kills}, tempo ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
   $('r-score').textContent = sim.score.toLocaleString('it-IT'); const next = LEVELS[level + 1]; $('b-next').hidden = !(won && next); $('b-again').classList.toggle('main', !(won && next)); if (won && next) $('b-next').textContent = `Avanti: ${next().name}`;
   show('esito');
   if (won && next) $('b-next').focus({ preventScroll: true });

@@ -1,7 +1,7 @@
 import { ENERGY_MAX, FP, TILE } from './const.ts';
 import { stringY, tileAt, type Way } from './level.ts';
-import { hornRect, hornState, humOpen, lidOpen, type Sim } from './sim.ts';
-import { MONSTERS, NO_INPUT, NOTES, REPLIES, type Input, type Monster, type NoteKind } from './types.ts';
+import { hornRect, hornState, humOpen, keyUp, lidOpen, swingAt, type Sim } from './sim.ts';
+import { MONSTERS, NO_INPUT, NOTE_ORDER, NOTES, REPLIES, type Input, type Monster, type NoteKind } from './types.ts';
 
 const T = TILE;
 const I = (o: Partial<Input> = {}): Input => ({ ...NO_INPUT, ...o });
@@ -37,7 +37,8 @@ export class Bot {
     const down = l.route.slice(this.way + 1, this.way + 4).some((q) => q.how === 'foro' || q.how === 'zattera');
     if (w?.how === 'cammina' && y > w.y + 60 && down) w = l.route[++this.way];
     if (!w) return I();
-    if (ground && Math.abs(x - w.x) < 11 && Math.abs(y - w.y) < 40 && w.how !== 'attendi' && w.how !== 'zattera') { this.way++; this.launched = false; return I(); }
+    if (w.how === 'dondola' && p.ground === 'pendolo' && Math.abs(l.swings[p.swingId]!.x - w.x) < 8) { this.way++; this.launched = false; return I(); }
+    if (ground && Math.abs(x - w.x) < 11 && Math.abs(y - w.y) < 40 && w.how !== 'attendi' && w.how !== 'zattera' && w.how !== 'dondola') { this.way++; this.launched = false; return I(); }
     return this.travel(s, w, x, y, ground);
   }
 
@@ -99,7 +100,9 @@ export class Bot {
       this.bossWait = 60;
       const ask = s.askOf(boss);
       if (ask) {
-        if (ask[0] === ask[1]) return this.play(s, dir, HOLD[ask[0]!]);
+        // oltre una cascata la nota arriva più lunga: ne suona una più breve
+        const through = s.level.waters.some((q) => q.kind === 'cascata' && (q.l - x) * (q.l - boss.x / FP) < 0);
+        if (ask[0] === ask[1]) return this.play(s, dir, HOLD[through ? NOTE_ORDER[Math.max(0, NOTE_ORDER.indexOf(ask[0]!) - 1)]! : ask[0]!]);
         // la prima è quella a cui risponde un gregario, la seconda arriva insieme alla risposta
         const first = ask.find((k) => s.companions.some((c) => c.state === 'segue' && REPLIES[c.kind] === k)) ?? ask[0]!, second = ask.find((k) => k !== first)!;
         const wait = Math.max(1, Math.round(32 + a / 8 - HOLD[second] - (a - 55) / NOTES[second].speed));
@@ -124,14 +127,35 @@ export class Bot {
     const p = s.players[0]!, l = s.level, i = I();
     const steer = (to: number): void => { if (x < to - 5) i.right = true; else if (x > to + 5) i.left = true; };
     const lid = (c: number, fy: number): number => l.keys.findIndex((k) => k.mode === 'foro' && c > k.x && c < k.x + k.w && Math.abs(k.y - fy) < 8);
+    // in acqua: bracciate finché la meta è più in alto
+    if (p.wet) { this.launched = false; steer(w.x); i.jump = y > w.y + 6 && p.vy > -FP && !p.prev.jump; return i; }
     const di = l.drums.findIndex((d) => x > d.x - 12 && x < d.x + d.w + 12 && y <= d.y);
-    switch (w.how) {
+    // meta in alto ma ancora lontana: prima ci si cammina sotto
+    const climb = w.how === 'salta' && p.ground === 'terra' && !this.launched && w.y < y - 20 && Math.abs(w.x - x) > 150;
+    // sopra una mensola con la meta sotto: si scende dal bordo destro
+    if ((w.how === 'cammina' || w.how === 'salta') && p.ground === 'terra' && y < w.y - 40 && Math.abs(w.x - x) < 100 && [-12, 0, 12].some((o) => tileAt(l, Math.floor((x + o) / T), Math.floor((y + 2) / T)) === 2)) { i.right = true; return i; }
+    switch (climb ? 'cammina' : w.how) {
       case 'attendi':
         // fine dell'arena, oppure salita sul tasto grande
         if (s.arenas.some((a) => a.phase === 'attiva')) return i;
         if (y - w.y > 40) return i; // l'ascensore sta salendo
         if (y - w.y < 4 || Math.abs(x - w.x) < 200) { if (Math.abs(x - w.x) < 40 || x > w.x) { this.way++; return i; } }
         steer(w.x); return i;
+      case 'dondola': {
+        const k = l.swings.findIndex((d) => Math.abs(d.x - w.x) < 8), d = l.swings[k]!, at = swingAt(d, s.beat + 30).x / FP;
+        if (ground && !this.launched) {
+          const own = p.ground === 'pendolo' ? swingAt(l.swings[p.swingId]!, s.beat + 6).x / FP - s.swings[p.swingId]!.x / FP : 0;
+          const edge = p.ground === 'pendolo' || tileAt(l, Math.floor((x + 16) / T), Math.floor((y + 2) / T)) === 0;
+          if (!edge) { i.right = true; return i; }
+          if (Math.abs(at - x - own) < 100) { i.jump = !p.prev.jump; if (i.jump) { this.jumpFor = 24; this.launched = true; } }
+          return i;
+        }
+        if (ground) { this.launched = false; return i; }
+        steer(s.swings[k]!.x / FP);
+        if (this.jumpFor > 0) { this.jumpFor--; i.jump = true; return i; }
+        if (p.canDouble && p.vy > -FP && (y > w.y - 10 || Math.abs(s.swings[k]!.x / FP - x) > 90)) { i.jump = !p.prev.jump; if (i.jump) this.jumpFor = 20; return i; }
+        i.jump = true; return i;
+      }
       case 'zattera':
         if (y < w.y - 20) { steer(w.x); return i; }
         this.way++; return i;
@@ -146,16 +170,17 @@ export class Bot {
           return i;
         }
       case 'ritmo': case 'salta': case 'plana': {
+        if (p.ground === 'pendolo' && !this.launched && Math.abs(w.x - x) > 130) return i;
         if (ground && !this.launched) {
           const lk = lid(w.x, w.y);
           if (lk >= 0 && [16, 24, 32, 44, 54].some((d) => lidOpen(l.keys[lk]!, s.beat + d))) { if (Math.abs(w.x - x) > 170) steer(w.x); return i; }
           if (w.how === 'ritmo') {
-            const q = l.keys.flatMap((k, g) => k.mode === 'tempo' ? Array.from({ length: k.n }, (_, n) => ({ c: k.x + (n + 0.5) * k.w, off: s.keyOff[g]![n]!, up: (Math.floor((s.beat + 20) / 64) + n) % 2 === 0 })) : []).find((k) => Math.abs(k.c - w.x) < 8);
-            if (q && (!q.up || q.off > 6 * FP)) return i;
+            const q = l.keys.flatMap((k, g) => k.mode === 'tempo' ? Array.from({ length: k.n }, (_, n) => ({ c: k.x + (n + 0.5) * k.w, off: s.keyOff[g]![n]!, up: keyUp(l, s.beat + 20, n) && keyUp(l, s.beat + 28, n) })) : []).find((k) => Math.abs(k.c - w.x) < 8);
+            if (q && (!q.up || q.off > 6 * FP)) { if (p.ground === 'terra' && w.x - x > 70) steer(w.x); return i; }
           }
           // corre fino al bordo, poi salta
           const gx = Math.floor((x + Math.sign(w.x - x) * 12) / T), row = Math.floor((y + 2) / T);
-          const edge = p.ground === 'tasto' || tileAt(l, gx, row) === 0 || w.y < y - 20 || p.ground === 'terra' && Math.abs(w.x - x) < 170;
+          const edge = p.ground === 'tasto' || p.ground === 'pendolo' || tileAt(l, gx, row) === 0 || w.y < y - 20 || p.ground === 'terra' && Math.abs(w.x - x) < 170;
           steer(w.x);
           if (edge) { i.jump = !p.prev.jump; if (i.jump) { this.jumpFor = 24; this.launched = true; } }
           return i;

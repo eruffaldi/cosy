@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { BAR, BPM, CELL, ENERGY_MAX, FP, HZ, QUARTER, REST_TICKS, SIXTEENTH, TILE, px } from '../game/const.ts';
-import { LEVELS, palestra, respiro, canne, tacet, ouverture, ottantotto, fanfara, stringY, type Level } from '../game/level.ts';
-import { covered, dynamics, lidOpen, hornState, humOpen, pitchAt, Sim } from '../game/sim.ts';
+import { BAR, BPM, FRAG_ALL, FRAG_SCORE, OFFBEAT, CELL, ENERGY_MAX, FP, HZ, QUARTER, REST_TICKS, SIXTEENTH, TILE, px } from '../game/const.ts';
+import { LEVELS, palestra, respiro, canne, riflessi, swing, tacet, ouverture, ottantotto, fanfara, stringY, type Level } from '../game/level.ts';
+import { beatOffset, covered, dynamics, keyUp, swingAt, lidOpen, hornState, humOpen, pitchAt, Sim } from '../game/sim.ts';
 import { MONSTERS, NO_INPUT, noteForHold, REPLIES, NOTE_ORDER, tintOf, type CompanionKind, type Input, type Monster, type MonsterKind } from '../game/types.ts';
 import { ACTIONS, bind, defaults, findConflict, FORBIDDEN, parseSettings, PRESETS, readKeys, type KeyMap, type PresetId } from '../input/bindings.ts';
 import { Bot } from '../game/bot.ts';
@@ -185,6 +185,11 @@ test('SR-092 tre voci: la finestra è di un secondo', () => {
     hit('violino'); run(s, gap); hit('tamburino'); run(s, gap); hit('g0'); assert.equal(s.monsters[0]!.hp, ok ? 2 : 3);
   }
 });
+test('SR-094 nessuno scontro finale chiede note lunghe', () => {
+  const short = ['semicroma', 'semiminima'], bosses = LEVELS.flatMap((make) => make().arenas.flatMap((a) => (a.boss ? [a] : [])));
+  assert.equal(bosses.length, LEVELS.length);
+  for (const a of bosses) { assert.equal(a.boss!.voices, 2); assert.equal(a.need, a.boss!.hp); for (const ask of a.boss!.asks ?? []) assert.ok(ask.length === 2 && ask.every((k) => short.includes(k))); }
+});
 test('SR-093 gregario scordato: si riprende toccandolo, o torna da solo', () => {
   for (const touch of [true, false]) {
     const l = plain('larsen', 300); l.start = { pieces: [], companions: ['tamburino'] }; const s = new Sim(l), c = s.companions[0]!; run(s, 70);
@@ -256,6 +261,7 @@ for (const make of LEVELS) {
   test(`SR-011 ${l.name}: si finisce con i soli comandi`, () => {
     const s = finish(make, 0), p = s.players[0]!;
     assert.equal(s.status, 'vinto', `fermo a (${(p.x / FP / TILE).toFixed(1)}, ${(p.y / FP / TILE).toFixed(1)}) ritornello ${s.checkpoint} vite ${p.lives}`);
+    assert.equal(s.frags, l.frags.length, `frammenti mancanti: ${s.fragsLeft.flatMap((q, i) => (q ? [i] : []))}`);
     console.log(`      bot: ${(s.tick / 60).toFixed(0)} s, rumori ${s.kills}, colore ${(s.colour * 100).toFixed(0)}% (${dynamics(s.colour)}), quarti ${p.health}, vite ${p.lives}`);
   });
   test(`SR-013 ${l.name}: si finisce partendo da ogni ritornello`, () => {
@@ -290,6 +296,41 @@ test('SR-012 in due: chi resta indietro raggiunge il compagno, e la stanza prend
   const s = new Sim(ouverture(), 2); s.monsters = []; const [a, b] = s.players as [typeof s.players[0], typeof s.players[0]];
   a!.x = px(36 * TILE); a!.y = px(60 * TILE); run(s, 2); assert.ok(Math.abs(a!.x - b!.x) < px(40));
   b!.x -= px(200); enter(s); const r = s.level.arenas[0]!.area; assert.ok(b!.x / FP > r.l);
+});
+test('SR-130 cinque frammenti per schema, fuori dalla strada, con premio e premio per tutti', () => {
+  for (const make of LEVELS) assert.equal(make().frags.length, 5);
+  const l = plain(); l.frags = [0, 1].map((i) => ({ x: (26 + i * 6) * TILE, y: 60 * TILE })); const s = new Sim(l); s.monsters = [];
+  run(s, 1); assert.equal(s.frags, 1); assert.ok(s.score >= FRAG_SCORE && s.score < FRAG_ALL);
+  s.players[0]!.x = px(32 * TILE); run(s, 1); assert.equal(s.frags, 2); assert.ok(s.score >= 2 * FRAG_SCORE + FRAG_ALL); run(s, 5); assert.equal(s.frags, 2);
+});
+const pond = (kind: 'pozza' | 'cascata'): Sim => { const l = plain(); l.waters = [{ kind, l: 27 * TILE, t: (kind === 'pozza' ? 59 : 50) * TILE, r: (kind === 'pozza' ? 35 : 28.2) * TILE, b: 60 * TILE }]; const s = new Sim(l); s.monsters = []; return s; };
+test('SR-131 pozza: la nota che ci passa sopra affonda, all’asciutto va dritta', () => {
+  const drop = (s: Sim): number => { s.players[0]!.y = px(57.5 * TILE); run(s, 3, I({ note: true })); for (let k = 0; k < 20 && !s.shots.length; k++) run(s, 1); const y = s.shots[0]!.y; run(s, 14); return (s.shots[0]?.y ?? Infinity) - y; };
+  const dry = pond('pozza'); dry.level.waters.length = 0; assert.equal(drop(dry), 0); assert.ok(drop(pond('pozza')) > px(8));
+});
+test('SR-132 pozza: si nuota, e a pelo d’acqua il salto è pieno', () => {
+  const s = new Sim(riflessi()), w = s.level.waters.find((q) => q.kind === 'pozza')!, p = s.players[0]!; s.monsters = [];
+  p.x = px((w.l + w.r) / 2); p.y = px(w.b - 10); p.ground = 'aria'; run(s, 2); assert.ok(p.wet);
+  const y = p.y; for (let k = 0; k < 4; k++) { run(s, 1, I({ jump: true })); run(s, 14); } assert.ok(p.y < y - px(60));
+  let out = false; for (let k = 0; k < 40 && !out; k++) { run(s, 1, I({ jump: true })); run(s, 9); out = p.y < px(w.t - 20); } assert.ok(out);
+});
+test('SR-133 cascata: ogni nota si allunga di un valore, una volta sola, la semibreve resta', () => {
+  for (const [hold, want] of [[4, 'semiminima'], [24, 'minima'], [52, 'semibreve'], [100, 'semibreve']] as const) {
+    const s = pond('cascata'), seen: string[] = []; run(s, hold, I({ note: true }));
+    for (let k = 0; k < 60; k++) { run(s, 1); for (const e of s.events) if (e.t === 'stretch') seen.push(e.kind); } assert.deepEqual(seen, [want]);
+  }
+});
+test('SR-134 pendolo: porta chi ci sta sopra, si ferma in pausa', () => {
+  const l = plain(), d = { x: 26 * TILE, y: 50 * TILE, len: 256, reach: 96, w: 96, phase: 64 }; l.swings = [d]; const s = new Sim(l), p = s.players[0]!; s.monsters = [];
+  p.y = s.swings[0]!.y - px(20); p.x = s.swings[0]!.x; p.ground = 'aria'; run(s, 20); assert.equal(p.ground, 'pendolo');
+  const x = p.x; run(s, 40); assert.equal(p.ground, 'pendolo'); assert.ok(Math.abs(p.x - x) > px(20)); assert.equal(p.y, s.swings[0]!.y);
+  p.rests = 1; run(s, 2, I({ rest: true })); run(s, 2); const q = s.swings[0]!.x; run(s, 30); assert.equal(s.swings[0]!.x, q);
+  assert.deepEqual(swingAt(d, 0), swingAt(d, BAR * 2));
+});
+test('SR-135 swing: il bonus è in levare, i tasti in battere stanno su più a lungo ma mai due vicini insieme', () => {
+  const a = swing(), b = ouverture(); assert.equal(beatOffset(a, OFFBEAT), 0); assert.equal(beatOffset(b, 0), 0); assert.ok(Math.abs(beatOffset(a, 0)) > 5);
+  const up = (k: number): number => Array.from({ length: BAR }, (_, t) => keyUp(a, t, k)).filter(Boolean).length; assert.ok(up(0) > 64 && up(1) < 64 && up(1) >= 48);
+  for (let t = 0; t < BAR; t++) assert.notEqual(keyUp(a, t, 0), keyUp(a, t, 1));
 });
 test('SR-070 preset senza conflitti e senza tasti vietati', () => {
   for (const id of Object.keys(PRESETS) as PresetId[]) {

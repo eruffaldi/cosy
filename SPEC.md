@@ -17,6 +17,7 @@ I test citati per ID sono in `src/tests/app.test.ts`. "Manuale" = da verificare 
 - **UR-10** Zone di silenzio shall richiedere di essere riempite di colore per proseguire.
 - **UR-11** Il giocatore shall raccogliere gregari che formano un'orchestra, necessaria contro i rumori più difficili.
 - **UR-12** Gli schemi shall formare temi, con ogni elemento ripresentato in combinazione.
+- **UR-16** Chi devia dalla strada shall trovare oggetti che danno punti in più, mai necessari.
 - **UR-08** Lo scorrimento shall poter seguire una direzione arbitraria.
 
 ## Requisiti di sistema
@@ -64,6 +65,7 @@ I test citati per ID sono in `src/tests/app.test.ts`. "Manuale" = da verificare 
 | SR-090 | Una stanza shall chiudersi, non trattenere il colore delle note, riempirsi di una quota per rumore intonato e aprirsi piena | UR-10 | game/sim.ts | Test |
 | SR-091 | Ogni gregario shall ripetere solo la propria durata, 32 tick dopo | UR-11 | game/sim.ts | Test |
 | SR-092 | La Cacofonia shall cedere solo a N voci diverse entro 60 tick (un secondo) | UR-11 | game/sim.ts | Test |
+| SR-094 | Gli scontri finali shall chiedere solo due voci, e solo semicrome o semiminime | UR-11 | game/level.ts | Test |
 | SR-093 | Un gregario scordato shall tornare al tocco o da solo entro 600 tick | UR-11 | game/sim.ts | Test |
 | SR-100 | La palestra shall avere una postazione raggiungibile direttamente per ogni rumore e meccanica | UR-13 | game/level.ts, ui/gym.ts | Test |
 | SR-101 | In palestra danni e cadute shall non togliere vita, i rumori shall ricomparire, le stanze ripetersi | UR-13 | game/sim.ts | Test |
@@ -78,6 +80,12 @@ I test citati per ID sono in `src/tests/app.test.ts`. "Manuale" = da verificare 
 | SR-116 | Un accordo sulla Cacofonia che scorta la salita shall far arretrare il silenzio e togliere un accordo allo scontro finale | UR-11 | game/sim.ts | Test |
 | SR-117 | In Tacet l'orchestra shall sparire e tornare un musicista alla volta, ognuno seguito dal suo sigillo | UR-11, UR-12 | game/level.ts | Test |
 | SR-120 | About shall avere due pagine, storia e com'è fatto, raggiungibili dal titolo; la palestra dal fondo delle opzioni, se aperte dal titolo | UR-14 | ui/about.ts | Manuale |
+| SR-130 | Ogni schema shall avere cinque frammenti di spartito: 500 punti l'uno, 3000 in più se completi; il bot li raccoglie tutti | UR-16 | game/level.ts, game/sim.ts | Test |
+| SR-131 | Una pozza shall tirare giù le note del giocatore che le passano sopra | UR-12 | game/sim.ts | Test |
+| SR-132 | In una pozza SALTO shall dare una bracciata, e un salto pieno a pelo d'acqua | UR-12 | game/sim.ts | Test |
+| SR-133 | Una cascata shall allungare di un valore, una volta sola, ogni nota che la attraversa | UR-12 | game/sim.ts | Test |
+| SR-134 | Un pendolo shall portare chi ci sta sopra e fermarsi in pausa | UR-12 | game/sim.ts | Test |
+| SR-135 | In Swing il bonus shall cadere in levare (tick 21 di 32) e i tasti pari stare su 76 tick su 128 | UR-12 | game/sim.ts | Test |
 | SR-080 | L'audio shall seguire l'orologio di simulazione, mai guidarlo | UR-02 | audio/audio.ts | Ispezione |
 
 Scostamento dalla skill dei comandi: fino a 4 tasti per azione invece di 2, perché nel preset iniziale sono attivi insieme gli schemi per le due mani.
@@ -109,6 +117,8 @@ Scostamento dalla skill dei comandi: fino a 4 tasti per azione invece di 2, perc
 | presa | Gregari: massimo tre, risposta a canone, nessun tasto in più | Leggibile e giocabile su telefono |
 | presa | Schemi 4–6 rompono la scaletta impara, combina, stanza, pezzo, boss | Dopo due schemi era prevedibile |
 | presa | In Tacet l'orchestra suona al completo | È il finale: vale la pena sentirli tutti e quattro |
+| presa | Niente minime né semibrevi negli scontri finali | Con i rumori che arrivano non c'è il tempo di tenerle; restano per sigilli e Rumore bianco |
+| presa | Riflessi e Swing stanno prima di Tacet | Tacet è il finale della storia |
 | proposta | Testo di About scritto da Claude | Da rivedere |
 | aperta | Musica composta dall'autore al posto di quella generata | |
 | aperta | Titolo | |

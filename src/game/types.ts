@@ -63,8 +63,8 @@ export interface Player {
   x: number; y: number; // centro, piedi (FP)
   vx: number; vy: number;
   face: 1 | -1;
-  ground: 'aria' | 'terra' | 'corda' | 'tasto';
-  stringId: number;
+  ground: 'aria' | 'terra' | 'corda' | 'tasto' | 'pendolo';
+  stringId: number; swingId: number; wet: boolean;
   coyote: number; jumpBuf: number;
   drumId: number; drumGrace: number;
   canDouble: boolean;
@@ -89,6 +89,8 @@ export interface Shot {
   id: number; from: 'giocatore' | 'gregario' | 'mostro'; voice: Voice; noteId: number;
   x: number; y: number; vx: number; vy: number;
   kind: NoteKind; pitch: number; life: number; onBeat: boolean; hits: number[];
+  /** ha già attraversato una cascata */
+  soaked?: boolean;
 }
 
 export interface Monster {
@@ -138,6 +140,9 @@ export type GameEvent =
   | { t: 'seal'; ask: NoteKind; x: number; y: number }
   | { t: 'swap'; kind: CompanionKind }
   | { t: 'theft' }
+  | { t: 'splash'; x: number; y: number }
+  | { t: 'stretch'; kind: NoteKind; x: number; y: number }
+  | { t: 'frag'; n: number; of: number; x: number; y: number }
   | { t: 'silence' }
   | { t: 'clear' } | { t: 'gameOver' };
 export type EventType = GameEvent['t'];

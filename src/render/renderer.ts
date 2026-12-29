@@ -1,4 +1,4 @@
-import { BAR, CELL, CHORD_WINDOW, DETUNED, DUET_WINDOW, ENERGY_MAX, FP, HAND, INVULN, MAX_HEALTH, QUARTER, REST_TICKS, SPAWN_TICKS, TILE } from '../game/const.ts';
+import { BAR, CELL, CHORD_WINDOW, DETUNED, DUET_WINDOW, ENERGY_MAX, FP, HAND, INVULN, MAX_HEALTH, OFFBEAT, QUARTER, REST_TICKS, SPAWN_TICKS, TILE } from '../game/const.ts';
 import { tileAt, type Giant, type HornDef } from '../game/level.ts';
 import { covered, hornRect, hornState, humOpen, type Sim } from '../game/sim.ts';
 import {
@@ -86,6 +86,9 @@ export class Renderer {
       case 'noRest': this.noRest = 40; break;
       case 'stomp': this.shake = 3; break;
       case 'seal': this.burst(e.x / FP, e.y / FP, kindColour(e.ask), 40, 8); this.shake = 6; this.labels.push({ x: e.x / FP, y: e.y / FP - 40, text: 'In due!', life: 50 }); break;
+      case 'splash': this.burst(e.x / FP, e.y / FP, PALE, 14, 4); break;
+      case 'stretch': this.burst(e.x / FP, e.y / FP, kindColour(e.kind), 10, 4); break;
+      case 'frag': this.burst(e.x / FP, e.y / FP, WHITE, 16, 5); this.burst(e.x / FP, e.y / FP, INK, 6, 4); this.labels.push({ x: e.x / FP, y: e.y / FP - 24, text: e.n === e.of ? 'Spartito completo!' : `Spartito ${e.n} di ${e.of}`, life: 70 }); break;
       case 'theft': this.shake = 22; this.flash = 14; break;
       case 'silence': this.shake = 8; break;
       case 'clang': this.burst(e.x / FP, e.y / FP - 30, INK, 5, 3); break;
@@ -136,11 +139,13 @@ export class Renderer {
     this.drawSeals(sim);
     this.drawHorns(sim);
     this.drawDrums(sim);
+    this.drawSwings(sim);
     this.drawThings(sim);
     for (const m of sim.monsters) this.drawMonster(sim, m);
     for (const p of sim.players) if (sim.active(p)) this.drawPlayer(sim, p);
     for (const c of sim.companions) this.drawCompanion(c);
     this.drawShots(sim);
+    this.drawWater(sim);
     this.drawRising(sim);
     this.drawBits();
     if (this.boxes) this.drawBoxes(sim);
@@ -326,6 +331,42 @@ export class Renderer {
     });
   }
 
+  /** pozze e cascate, sopra a chi ci sta dentro */
+  private drawWater(sim: Sim): void {
+    const g = this.g, t = sim.beat;
+    for (const w of sim.level.waters) {
+      const W = w.r - w.l, H = w.b - w.t;
+      if (w.kind === 'pozza') {
+        g.beginPath(); g.moveTo(w.l, w.b); g.lineTo(w.l, w.t);
+        for (let x = 0; x <= W; x += 8) g.lineTo(w.l + x, w.t + Math.sin(x * 0.045 + t * 0.049) * 3);
+        g.lineTo(w.r, w.b); g.closePath(); g.fillStyle = 'rgba(150,158,164,.4)'; g.fill();
+        g.strokeStyle = WHITE; g.lineWidth = 3; g.beginPath();
+        for (let x = 0; x <= W; x += 8) { const y = w.t + Math.sin(x * 0.045 + t * 0.049) * 3; if (x) g.lineTo(w.l + x, y); else g.moveTo(w.l, y); }
+        g.stroke();
+        g.strokeStyle = 'rgba(255,255,255,.5)'; g.lineWidth = 1.5;
+        for (let k = 0; k < W / 40; k++) { const y = w.b - ((t * 0.6 + k * 53) % H); if (y > w.t + 8) { g.beginPath(); g.arc(w.l + 20 + k * 40 + Math.sin(y * 0.06) * 5, y, 3 + (k % 3), 0, 7); g.stroke(); } }
+      } else {
+        g.fillStyle = 'rgba(214,220,224,.6)'; g.fillRect(w.l, w.t, W, H);
+        g.fillStyle = 'rgba(255,255,255,.9)'; for (let k = 0; k < 14; k++) { const y = (t * 6 + k * 97) % H; g.fillRect(w.l + 2 + ((k * 11) % (W - 5)), w.t + y, 2.5, Math.min(34, H - y)); }
+        g.fillStyle = 'rgba(70,76,80,.6)'; g.fillRect(w.l - 1, w.t, 2, H); g.fillRect(w.r - 1, w.t, 2, H);
+        g.fillStyle = WHITE; for (let k = 0; k < 6; k++) { g.beginPath(); g.arc(w.l + (k * W) / 5, w.b - 3 - Math.abs(Math.sin(t * 0.15 + k * 2)) * 7, 5, 0, 7); g.fill(); }
+      }
+    }
+  }
+
+  private drawSwings(sim: Sim): void {
+    const g = this.g;
+    sim.level.swings.forEach((d, i) => {
+      const x = sim.swings[i]!.x / FP, y = sim.swings[i]!.y / FP;
+      g.strokeStyle = 'rgba(35,35,35,.18)'; g.lineWidth = 2; g.setLineDash([3, 9]); g.beginPath();
+      for (let k = -10; k <= 10; k++) { const q = (d.reach * k) / 10, v = d.y + Math.sqrt(d.len * d.len - q * q) + 7; if (k > -10) g.lineTo(d.x + q, v); else g.moveTo(d.x + q, v); }
+      g.stroke(); g.setLineDash([]);
+      g.strokeStyle = INK; g.lineWidth = 3; g.beginPath(); g.moveTo(x - d.w / 2 + 6, y); g.lineTo(d.x, d.y); g.lineTo(x + d.w / 2 - 6, y); g.stroke();
+      g.fillStyle = INK; g.beginPath(); g.arc(d.x, d.y, 9, 0, 7); g.fill(); g.fillStyle = PALE; g.beginPath(); g.arc(d.x, d.y, 4, 0, 7); g.fill();
+      g.fillStyle = WHITE; g.strokeStyle = INK; g.beginPath(); g.roundRect(x - d.w / 2, y, d.w, 14, 6); g.fill(); g.stroke();
+    });
+  }
+
   private drawHorns(sim: Sim): void { for (const h of sim.level.horns) this.drawHorn(sim, h); }
   private drawHorn(sim: Sim, h: HornDef): void {
     const g = this.g, st = hornState(h, sim.beat), k = (sim.beat + h.offset) % BAR;
@@ -368,6 +409,14 @@ export class Renderer {
       if (!sim.fermateLeft[i]) return;
       const y = f.y - 22 + bob; g.strokeStyle = INK; g.lineWidth = 4; g.beginPath(); g.arc(f.x, y, 13, Math.PI, 0); g.stroke();
       g.fillStyle = INK; g.beginPath(); g.arc(f.x, y - 3, 4, 0, 7); g.fill();
+    });
+    // frammenti di spartito: un angolo di carta strappata con una nota
+    l.frags.forEach((f, i) => {
+      if (!sim.fragsLeft[i]) return;
+      g.save(); g.translate(f.x, f.y - 28 + bob); g.rotate(Math.sin(this.t * 0.04 + i) * 0.16);
+      g.fillStyle = '#fffdf2'; g.strokeStyle = INK; g.lineWidth = 2.5; g.beginPath(); g.moveTo(-17, -15); g.lineTo(15, -17); g.lineTo(18, -5); g.lineTo(13, 3); g.lineTo(18, 14); g.lineTo(5, 17); g.lineTo(-4, 13); g.lineTo(-16, 17); g.closePath(); g.fill(); g.stroke();
+      g.strokeStyle = MID; g.lineWidth = 1; for (let k = -2; k <= 2; k++) { g.beginPath(); g.moveTo(-13, k * 4.5); g.lineTo(12, k * 4.5); g.stroke(); }
+      this.noteShape('semiminima', 6, kindColour(NOTE_ORDER[i % 4]!)); g.restore();
     });
     l.rests.forEach((f, i) => { if (sim.restsLeft[i]) { const y = f.y - 26 + bob; g.fillStyle = WHITE; g.strokeStyle = INK; g.lineWidth = 2.5; g.beginPath(); g.arc(f.x, y, 17, 0, 7); g.fill(); g.stroke(); this.restIcon(f.x, y, 1); } });
     if (l.piece && !sim.hasPiece) {
@@ -715,6 +764,7 @@ export class Renderer {
       // tempo corrente
       const b = Math.floor((sim.beat % BAR) / QUARTER), on = sim.beat % QUARTER < 6;
       g.fillStyle = INK; g.beginPath(); g.arc(x + (w * (b + 0.5)) / 4, y + 24, on ? 3.5 : 2, 0, 7); g.fill();
+      if (sim.level.shuffle) { g.globalAlpha = 0.6; g.beginPath(); g.arc(x + (w * (b + 0.5 + OFFBEAT / QUARTER)) / 4, y + 24, Math.abs((sim.beat % QUARTER) - OFFBEAT) < 5 ? 3.5 : 1.5, 0, 7); g.fill(); g.globalAlpha = p.out ? 0.3 : 1; }
       // vita in quarti
       for (let k = 0; k < MAX_HEALTH; k++) {
         g.save(); g.translate(x + 9 + k * 18, y + 40); g.globalAlpha = k < p.health ? 1 : 0.22; g.scale(0.8, 0.8);
@@ -728,7 +778,7 @@ export class Renderer {
     });
     g.globalAlpha = 1; g.textAlign = 'right'; g.fillStyle = INK;
     const rx = this.vw - (66 * this.canvas.width) / (this.canvas.clientWidth || 1) / this.scale; g.font = '700 17px system-ui, sans-serif'; if (!sim.level.gym) { g.fillText(sim.score.toLocaleString('it-IT'), rx, 27);
-    g.font = '600 13px system-ui, sans-serif'; g.fillText(`colore ${Math.floor(sim.colour * 100)}%`, rx, 45); }
+    g.font = '600 13px system-ui, sans-serif'; g.fillText(`colore ${Math.floor(sim.colour * 100)}%   spartito ${sim.frags}/${sim.level.frags.length}`, rx, 45); }
     const act = sim.arenas.findIndex((a) => a.phase === 'attiva');
     if (act >= 0) { const q = sim.arenas[act]!; g.font = '700 14px system-ui, sans-serif'; g.fillText(sim.level.arenas[act]!.boss ? `accordi ${q.done} di ${sim.level.arenas[act]!.need}` : `stanza ${Math.round((q.done / sim.level.arenas[act]!.need) * 100)}%`, rx, 65); }
   }

@@ -7,7 +7,7 @@ export const ABOUT: readonly AboutPage[] = [
     'Poi è arrivata la Cacofonia: tutti i rumori insieme, nessuno che ascoltasse l’altro. I colori si sono spenti e gli strumenti sono rimasti lì, giganteschi e vuoti.',
     'A suonare ancora è uno solo, con un’ancia e poco più. Attraversa tamburi, tasti, corde e ottoni, e si costruisce addosso uno strumento che non esiste.',
     'I rumori non li distrugge: li intona. Qualcuno ritrova la propria voce e comincia a seguirlo.',
-    'Dentro il flauto impara che non si può suonare con tutti insieme. Nell’organo scopre che c’è qualcosa di peggio del rumore: il silenzio. E quando gli portano via l’orchestra, deve ritrovarla un musicista alla volta.',
+    'Dentro il flauto impara che non si può suonare con tutti insieme. Nell’organo scopre che c’è qualcosa di peggio del rumore: il silenzio. Sott’acqua le note si piegano e si allungano, sui pendoli impara che il tempo può dondolare. E quando gli portano via l’orchestra, deve ritrovarla un musicista alla volta.',
     'Perché un accordo, da soli, non si può fare.',
   ] },
   { title: 'Com’è fatto', body: [
