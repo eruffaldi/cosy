@@ -7,6 +7,7 @@ import type { GameEvent } from './game/types.ts';
 import { ACTION_NAMES, ACTIONS, parseSettings } from './input/bindings.ts';
 import { InputManager } from './input/input.ts';
 import { Renderer } from './render/renderer.ts';
+import { ABOUT, renderAbout } from './ui/about.ts';
 import { ControlsView, keyLabel, loadLayout } from './ui/controls.ts';
 import { GymView } from './ui/gym.ts';
 import { TouchPad } from './ui/touch.ts';
@@ -17,7 +18,7 @@ const load = (): string | null => { try { return localStorage.getItem(KEY); } ca
 const settings = parseSettings(load());
 const save = (): void => { try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch { /* memoria non disponibile: valgono per la sessione */ } };
 
-type Screen = 'titolo' | 'gioco' | 'pausa' | 'comandi' | 'esito' | 'sposta';
+type Screen = 'titolo' | 'gioco' | 'pausa' | 'comandi' | 'about' | 'esito' | 'sposta';
 const input = new InputManager(settings), audio = new Audio(), renderer = new Renderer($<HTMLCanvasElement>('c'));
 audio.volume = settings.volume;
 const touch = new TouchPad($('touch'), input, save);
@@ -33,7 +34,7 @@ let sim = new Sim(LEVELS[0]!()), demo = new Bot(), endWait = 0;
 function show(s: Screen): void {
   if (screen === 'comandi' && s !== 'comandi') controls.close();
   screen = s; document.body.dataset['screen'] = s;
-  for (const id of ['titolo', 'pausa', 'comandi', 'esito', 'sposta']) $(`s-${id}`).hidden = id !== s;
+  for (const id of ['titolo', 'pausa', 'comandi', 'about', 'esito', 'sposta']) $(`s-${id}`).hidden = id !== s;
   input.playing = s === 'gioco'; input.players = players; touch.editing = s === 'sposta'; input.clear();
   if (s !== 'gioco') audio.suspend();
   if (s === 'titolo' || s === 'pausa') for (const e of document.querySelectorAll<HTMLElement>('.summary')) summary(e);
@@ -50,7 +51,15 @@ function newGame(n: 1 | 2): void {
 }
 let demoLevel = 0;
 function title(): void { inGym = false; gym.attach(null); sim = new Sim(LEVELS[demoLevel]!()); demo = new Bot(); renderer.reset(sim); show('titolo'); }
-function openControls(): void { back = screen; show('comandi'); controls.open(players === 2); }
+/** la palestra si apre solo dal titolo: dalla sospensione interromperebbe la partita */
+function openControls(): void { back = screen; $('b-gym').hidden = back !== 'titolo'; show('comandi'); controls.open(players === 2); }
+let aboutPage = 0;
+function about(page: number): void {
+  aboutPage = page; renderAbout($('a-body'), $('a-title'), page);
+  $('b-about-next').textContent = ABOUT[(page + 1) % ABOUT.length]!.title;
+  show('about'); $('s-about').scrollTop = 0;
+}
+function backToOptions(): void { show('comandi'); controls.open(players === 2); }
 function result(): void {
   const won = sim.status === 'vinto', c = sim.colour, secs = Math.floor(sim.tick / HZ);
   $('r-title').textContent = won ? `${sim.level.name}, completato` : 'Silenzio';
@@ -62,7 +71,7 @@ function result(): void {
 }
 input.onMenu = () => {
   if (screen === 'gioco') show('pausa'); else if (screen === 'pausa') show('gioco');
-  else if (screen === 'comandi') show(back); else if (screen === 'sposta') { show('comandi'); controls.open(players === 2); }
+  else if (screen === 'comandi') show(back); else if (screen === 'sposta') backToOptions(); else if (screen === 'about') show('titolo');
 };
 
 const sel = $<HTMLSelectElement>('start');
@@ -77,6 +86,7 @@ const on = (id: string, fn: () => void): void => { $(id).addEventListener('click
 on('b-1', () => newGame(1)); on('b-gym', () => { inGym = true; newGame(1); }); on('b-2', () => newGame(2)); on('b-controls', openControls); on('b-controls2', openControls);
 on('b-resume', () => { audio.unlock(); show('gioco'); }); on('b-quit', title); on('b-restart', () => newGame(players));
 on('b-again', () => newGame(players)); on('b-next', next); on('b-title', title); on('b-back', () => show(back)); on('b-menu', () => input.onMenu()); on('b-done', () => input.onMenu());
+on('b-about', () => about(0)); on('b-about-next', () => about((aboutPage + 1) % ABOUT.length)); on('b-about-back', () => show('titolo'));
 controls.onEditTouch = () => show('sposta');
 
 const pauseAway = (): void => { input.clear(); if (screen === 'gioco') show('pausa'); };

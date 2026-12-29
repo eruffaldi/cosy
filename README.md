@@ -23,7 +23,7 @@ Serve solo Docker.
 | Sospendi | Esc, P | | | Start |
 
 ## Palestra
-Dal titolo. Una postazione per ogni elemento: la barra in alto cambia postazione e la rimette a posto. Dalla sospensione: velocità, aiuti, sagome di contatto, pezzi e gregari.
+Dal titolo, in fondo a Opzioni. Una postazione per ogni elemento: la barra in alto cambia postazione e la rimette a posto. Dalla sospensione: velocità, aiuti, sagome di contatto, pezzi e gregari.
 
 ## Architettura
 | Cartella | Contenuto | Può importare |

@@ -49,6 +49,11 @@ export const GLIDE = px(2);
 export const ECHO_WAIT = 48;
 /** Accordo: voci diverse entro questa finestra. */
 export const CHORD_WINDOW = 36;
+/** Due voci della stessa durata, per sigilli e richieste precise. */
+export const DUET_WINDOW = 60;
+export const MAX_BAND = 3;
+/** Silenzio che sale: velocità piena, px/tick. Sul colore scende fino al 30%. */
+export const SILENCE = 0.42;
 export const REPLY = QUARTER; // il gregario risponde un tempo dopo
 export const DETUNED = 600;
 export const SPAWN_TICKS = 44;

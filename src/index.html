@@ -24,7 +24,7 @@ body[data-screen=gioco] #b-menu{display:grid}
 .panel{margin:auto;width:min(100%,440px);padding:22px;background:rgba(244,244,244,.95);border:2px solid var(--ink);border-radius:6px}
 #s-titolo{background:linear-gradient(90deg,rgba(236,236,236,.94) 0 34%,rgba(236,236,236,0) 78%)}
 #s-titolo .in{align-self:center;max-width:400px}
-#s-pausa,#s-esito,#s-comandi{background:rgba(214,214,214,.55)}
+#s-pausa,#s-esito,#s-comandi,#s-about{background:rgba(214,214,214,.55)}
 h1{margin:0 0 6px;font:italic 700 clamp(44px,9vw,68px)/.95 var(--serif);letter-spacing:-.02em}
 h2{margin:0 0 14px;font:italic 700 28px/1.1 var(--serif)}h3{margin:20px 0 8px;font-size:15px}
 .lead{margin:0 0 18px;max-width:30ch;font-size:17px}
@@ -36,7 +36,7 @@ select{max-width:220px;min-height:44px;padding:6px 10px;border:2px solid var(--i
 .touching .summary{display:none}
 #r-dyn{font:italic 700 92px/1 var(--serif);margin:-6px 0 6px}
 #r-score{font-size:28px;font-weight:700;font-variant-numeric:tabular-nums}
-#s-comandi .panel{width:min(100%,560px)}
+#s-comandi .panel,#s-about .panel{width:min(100%,560px)}.wide{width:100%;margin-top:24px}#a-body p{margin:0 0 12px;max-width:58ch;line-height:1.5}#a-body h3{margin:16px 0 4px}
 .head{display:flex;justify-content:space-between;align-items:start;gap:12px}
 .seg{display:flex}.seg button{flex:1;border-radius:0;padding-inline:8px}.seg button:first-child{border-right:0;border-radius:4px 0 0 4px}.seg button:last-child{border-radius:0 4px 4px 0}
 .seg [aria-pressed=true]{background:var(--ink);color:var(--paper)}
@@ -68,10 +68,11 @@ select{max-width:220px;min-height:44px;padding:6px 10px;border:2px solid var(--i
 <div id="game"><canvas id="c" aria-label="Area di gioco"></canvas><div id="touch"></div><div id="gym" hidden></div><button id="b-menu" type="button" aria-label="Sospendi la partita"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 2h4v14H3zM11 2h4v14h-4z"/></svg></button></div>
 <main id="s-titolo" class="scr" hidden><div class="in">
 <h1>Controtempo</h1><p class="lead">Il mondo è pieno di rumore. Suona per intonarlo.</p>
-<div class="col"><button id="b-1" class="main" type="button" data-focus>Gioca</button><button id="b-2" type="button">Gioca in due</button><button id="b-gym" type="button">Palestra</button><button id="b-controls" type="button">Comandi</button><label class="line">Parti da <select id="start"></select></label></div>
+<div class="col"><button id="b-1" class="main" type="button" data-focus>Gioca</button><button id="b-2" type="button">Gioca in due</button><button id="b-controls" type="button">Opzioni</button><button id="b-about" type="button">About</button><label class="line">Parti da <select id="start"></select></label></div>
 <div class="summary"></div></div></main>
-<section id="s-pausa" class="scr" hidden><div class="panel"><h2>Partita sospesa</h2><div class="col"><button id="b-resume" class="main" type="button" data-focus>Riprendi</button><button id="b-restart" type="button">Ricomincia</button><button id="b-controls2" type="button">Comandi</button><button id="b-quit" type="button">Esci al titolo</button></div><div id="gym-opts" hidden></div><div class="summary"></div></div></section>
-<section id="s-comandi" class="scr" hidden><div class="panel"><div class="head"><h2>Comandi</h2><button id="b-back" class="small" type="button">Chiudi</button></div><div id="controls-body"></div></div></section>
+<section id="s-pausa" class="scr" hidden><div class="panel"><h2>Partita sospesa</h2><div class="col"><button id="b-resume" class="main" type="button" data-focus>Riprendi</button><button id="b-restart" type="button">Ricomincia</button><button id="b-controls2" type="button">Opzioni</button><button id="b-quit" type="button">Esci al titolo</button></div><div id="gym-opts" hidden></div><div class="summary"></div></div></section>
+<section id="s-comandi" class="scr" hidden><div class="panel"><div class="head"><h2>Opzioni</h2><button id="b-back" class="small" type="button">Chiudi</button></div><div id="controls-body"></div><button id="b-gym" class="wide" type="button">Palestra</button></div></section>
+<section id="s-about" class="scr" hidden><div class="panel"><h2 id="a-title"></h2><div id="a-body"></div><div class="row"><button id="b-about-next" class="main" type="button" data-focus></button><button id="b-about-back" type="button">Torna al titolo</button></div></div></section>
 <section id="s-esito" class="scr" hidden><div class="panel"><h2 id="r-title"></h2><div id="r-dyn"></div><div id="r-score"></div><div id="r-stats"></div><div class="row"><button id="b-next" class="main" type="button" hidden></button><button id="b-again" class="main" type="button" data-focus>Rigioca</button><button id="b-title" type="button">Titolo</button></div></div></section>
 <section id="s-sposta" class="scr" hidden><strong>Trascina i pulsanti</strong><button id="b-done" class="small" type="button">Fine</button></section>
 <div id="boot">Controtempo</div>

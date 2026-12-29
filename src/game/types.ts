@@ -42,9 +42,9 @@ export const MONSTERS: Readonly<Record<MonsterKind, MonsterSpec>> = {
 };
 
 export type Piece = 'timpano' | 'martelletto' | 'mantice';
-export type CompanionKind = 'tamburino' | 'violino' | 'trombone';
+export type CompanionKind = 'tamburino' | 'violino' | 'trombone' | 'flauto';
 /** Ogni gregario risponde a una sola durata. */
-export const REPLIES: Readonly<Record<CompanionKind, NoteKind>> = { tamburino: 'semicroma', violino: 'minima', trombone: 'semibreve' };
+export const REPLIES: Readonly<Record<CompanionKind, NoteKind>> = { tamburino: 'semicroma', violino: 'minima', trombone: 'semibreve', flauto: 'semiminima' };
 
 export interface Companion {
   kind: CompanionKind; x: number; y: number; face: 1 | -1;
@@ -83,6 +83,7 @@ export interface Player {
   checkpoint: number;
 }
 
+export interface Heard { v: Voice; t: number; k: NoteKind }
 export type Voice = 'g0' | 'g1' | CompanionKind;
 export interface Shot {
   id: number; from: 'giocatore' | 'gregario' | 'mostro'; voice: Voice; noteId: number;
@@ -102,7 +103,11 @@ export interface Monster {
   born: number; // tick di comparsa: innocuo finché > 0
   falling: number; hurt: number; clang: number; stun: number;
   echoIn: number; echoKind: NoteKind; echoPitch: number; echoNote: number;
-  voices: { v: Voice; t: number }[]; need: number;
+  voices: Heard[]; need: number;
+  /** durate richieste a ogni accordo, null = qualsiasi */
+  asks: NoteKind[][] | null; full: number;
+  /** scorta la salita: non si tocca e non cade, gli accordi la stordiscono */
+  escort: boolean;
 }
 
 export type GameEvent =
@@ -121,7 +126,7 @@ export type GameEvent =
   | { t: 'spawn'; kind: MonsterKind; x: number; y: number }
   | { t: 'clang'; x: number; y: number }
   | { t: 'echo'; pitch: number }
-  | { t: 'voice'; x: number; y: number; n: number }
+  | { t: 'voice'; x: number; y: number; n: number; of: number }
   | { t: 'chord'; x: number; y: number; pitch: number }
   | { t: 'kill'; kind: MonsterKind; x: number; y: number; pitch: number; note: NoteKind; score: number }
   | { t: 'hurt'; player: 0 | 1 }
@@ -130,5 +135,9 @@ export type GameEvent =
   | { t: 'checkpoint'; index: number }
   | { t: 'arenaStart'; id: number; boss: boolean } | { t: 'arenaEnd'; id: number; boss: boolean }
   | { t: 'piece'; kind: Piece }
+  | { t: 'seal'; ask: NoteKind; x: number; y: number }
+  | { t: 'swap'; kind: CompanionKind }
+  | { t: 'theft' }
+  | { t: 'silence' }
   | { t: 'clear' } | { t: 'gameOver' };
 export type EventType = GameEvent['t'];

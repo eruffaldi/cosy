@@ -4,7 +4,7 @@ import { type CompanionKind, type GameEvent, type NoteKind, type Piece } from '.
 import type { Renderer } from '../render/renderer.ts';
 
 const NAMES: Readonly<Record<Piece, string>> = { timpano: 'Timpano, doppio salto', martelletto: 'Martelletto, rimbalzo', mantice: 'Mantice, planata' };
-const BAND: Readonly<Record<CompanionKind, string>> = { tamburino: 'Tamburino, semicroma', violino: 'Violino, minima', trombone: 'Trombone, semibreve' };
+const BAND: Readonly<Record<CompanionKind, string>> = { tamburino: 'Tamburino, semicroma', violino: 'Violino, minima', trombone: 'Trombone, semibreve', flauto: 'Flauto, semiminima' };
 const AIDS = { safe: 'Senza danni', rests: 'Pause infinite', energy: 'Note infinite' } as const;
 const keysOf = <K extends string>(o: Readonly<Record<K, unknown>>): K[] => Object.keys(o) as K[];
 const cap = (s: string): string => s[0]!.toUpperCase() + s.slice(1);
@@ -17,7 +17,7 @@ export class GymView {
   private readonly read = document.createElement('div');
   private timing = ''; private shown = -1;
   private readonly pieces: Record<Piece, boolean> = { timpano: true, martelletto: true, mantice: true };
-  private readonly band: Record<CompanionKind, boolean> = { tamburino: true, violino: true, trombone: true };
+  private readonly band: Record<CompanionKind, boolean> = { tamburino: true, violino: true, trombone: true, flauto: true };
   private readonly aids = { safe: true, rests: true, energy: false };
 
   constructor(private readonly bar: HTMLElement, private readonly opts: HTMLElement, private readonly renderer: Renderer) {
@@ -77,7 +77,9 @@ export class GymView {
       case 'noteGrow': say(e.kind); break;
       case 'clang': this.read.textContent = 'Senza effetto: nota o momento sbagliato'; break;
       case 'echo': this.read.textContent = 'Il Larsen ha restituito la nota'; break;
-      case 'voice': this.read.textContent = `Voce ${e.n} di ${Math.min(3, Math.max(2, 1 + sim.companions.length))}`; break;
+      case 'voice': this.read.textContent = `Voce ${e.n} di ${e.of}`; break;
+      case 'seal': this.read.textContent = 'Sigillo aperto'; break;
+      case 'silence': this.read.textContent = 'Il silenzio sale: colora per rallentarlo'; break;
       case 'chord': this.read.textContent = 'Accordo!'; break;
       case 'kill': this.read.textContent = `${cap(e.kind)} intonato`; break;
       case 'drum': this.read.textContent = e.strong ? 'Rimbalzo a tempo' : 'Rimbalzo semplice'; break;

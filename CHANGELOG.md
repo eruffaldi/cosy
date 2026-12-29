@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.1 (2026-12-29)
+- About nella schermata iniziale, Palestra in fondo a Opzioni.
+
+## 0.5.0 (2026-12-29)
+- Tre schemi nuovi: Respiro (legni), Canne (organo), Tacet (finale).
+- Fori che si aprono a tempo, stanza che scende con i rumori intonati, sigilli a due voci, silenzio che sale e che il colore rallenta.
+- Quarto gregario, il flauto (semiminima). Se ne portano tre: al leggio si scambia l'ultimo della fila.
+- La Cacofonia può chiedere durate precise, e in Canne segue tutta la salita.
+- Palestra: postazioni Fori, Sigilli e Silenzio che sale.
+- Opzioni (era Comandi) con About in fondo: la storia e com'è fatto.
+
 ## 0.4.0 (2026-12-28)
 - Palestra: 15 postazioni, una per ogni rumore e meccanica, con salto diretto e ripristino.
 - Lettura in tempo reale: nota suonata, anticipo o ritardo sul tempo, effetto ottenuto.

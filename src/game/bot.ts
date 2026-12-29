@@ -1,11 +1,14 @@
 import { ENERGY_MAX, FP, TILE } from './const.ts';
 import { stringY, tileAt, type Way } from './level.ts';
-import { hornRect, hornState, humOpen, type Sim } from './sim.ts';
-import { MONSTERS, NO_INPUT, type Input, type Monster } from './types.ts';
+import { hornRect, hornState, humOpen, lidOpen, type Sim } from './sim.ts';
+import { MONSTERS, NO_INPUT, NOTES, REPLIES, type Input, type Monster, type NoteKind } from './types.ts';
 
 const T = TILE;
 const I = (o: Partial<Input> = {}): Input => ({ ...NO_INPUT, ...o });
 const rep = (n: number, o: Partial<Input> = {}): Input[] => Array.from({ length: n }, () => I(o));
+
+/** tick di pressione per ottenere ogni durata */
+const HOLD: Readonly<Record<NoteKind, number>> = { semicroma: 4, semiminima: 24, minima: 52, semibreve: 100 };
 
 /** Bot che gioca con i soli comandi del giocatore: prova che ogni schema si può finire (SR-011) e anima il titolo. */
 export class Bot {
@@ -15,6 +18,7 @@ export class Bot {
   private gone = false;
   private launched = false;
   private bossWait = 0;
+  private sealWait = 0;
 
   step(s: Sim): Input {
     const p = s.players[0]!, l = s.level;
@@ -27,9 +31,13 @@ export class Bot {
     if (fight) return fight;
     let w = l.route[this.way];
     // una tromba può sollevarlo prima ancora che atterri
-    if (w?.how === 'plana' && !ground && Math.abs(x - w.x) < 30 && l.route[this.way + 1]?.how === 'soffio') w = l.route[++this.way];
+    const next = l.route[this.way + 1];
+    if (next?.how === 'soffio' && !ground && w && Math.abs(x - w.x) < 30 && (w.how === 'plana' || (w.how === 'salta' && y < next.y - 8 && p.vy < 0))) w = l.route[++this.way];
+    // caduto da un foro già aperto: la tappa sul bordo non serve più
+    const down = l.route.slice(this.way + 1, this.way + 4).some((q) => q.how === 'foro' || q.how === 'zattera');
+    if (w?.how === 'cammina' && y > w.y + 60 && down) w = l.route[++this.way];
     if (!w) return I();
-    if (ground && Math.abs(x - w.x) < 11 && Math.abs(y - w.y) < 40 && w.how !== 'attendi') { this.way++; this.launched = false; return I(); }
+    if (ground && Math.abs(x - w.x) < 11 && Math.abs(y - w.y) < 40 && w.how !== 'attendi' && w.how !== 'zattera') { this.way++; this.launched = false; return I(); }
     return this.travel(s, w, x, y, ground);
   }
 
@@ -44,12 +52,12 @@ export class Bot {
     const p = s.players[0]!, live = s.monsters.filter((m) => m.hp > 0 && m.born === 0 && m.falling === 0);
     const dx = (m: Monster): number => m.x / FP - x, my = (m: Monster): number => m.y / FP - MONSTERS[m.kind].h / 2;
     const hand = y - 22;
-    const boss = live.find((m) => m.kind === 'cacofonia');
+    const boss = live.find((m) => m.kind === 'cacofonia' && !m.escort), room = s.arenas.some((a) => a.phase === 'attiva');
     const near = live.filter((m) => m.kind !== 'cacofonia' && Math.abs(dx(m)) < 200 && Math.abs(my(m) - hand) < MONSTERS[m.kind].h / 2 + 7).sort((a, b) => Math.abs(dx(a)) - Math.abs(dx(b)));
     const how = s.level.route[this.way]?.how;
     // sotto la picchiata: scappa dalla parte opposta
     const dive = live.find((m) => m.kind === 'fischio' && Math.abs(dx(m)) < 240 && (s.beat + m.phase) % 192 > 130 && (s.beat + m.phase) % 192 < 160);
-    if (dive && ground && how === 'attendi') { const a = s.level.arenas.find((_, i) => s.arenas[i]!.phase === 'attiva')?.area; const d = a && x > a.r - 60 ? -1 : a && x < a.l + 60 ? 1 : -Math.sign(dx(dive)) || 1; return I({ left: d < 0, right: d > 0 }); }
+    if (dive && ground && room) { const a = s.level.arenas.find((_, i) => s.arenas[i]!.phase === 'attiva')?.area; const d = a && x > a.r - 60 ? -1 : a && x < a.l + 60 ? 1 : -Math.sign(dx(dive)) || 1; return I({ left: d < 0, right: d > 0 }); }
     for (const m of near) {
       const d = dx(m), a = Math.abs(d), dir = Math.sign(d) || 1;
       if (m.kind === 'crepitio' && a < 150 && p.energy > 30) return this.play(s, dir, 3);
@@ -70,6 +78,14 @@ export class Bot {
     // corda con un rumore sopra: la si fa vibrare
     const perched = live.find((m) => m.perch >= 0 && dx(m) > 0 && dx(m) < 330);
     if (perched && p.ground === 'corda' && p.energy > 60) return this.play(s, 1, 3);
+    // sigillo davanti: suona la durata che chiede e aspetta la risposta
+    const si = s.level.seals.findIndex((q, i) => !s.seals[i]!.open && q.x - x > 0 && q.x - x < 190 && Math.abs(q.y - y) < 40);
+    if (si >= 0 && ground && !room) {
+      const ask = s.level.seals[si]!.ask;
+      if (this.sealWait > 0) { this.sealWait--; return I(); }
+      if (p.energy < ENERGY_MAX || !s.companions.some((c) => c.state === 'segue' && REPLIES[c.kind] === ask)) return I();
+      this.sealWait = 80; return this.play(s, 1, HOLD[ask]);
+    }
     if (boss && ground) {
       const low = s.shots.some((q) => q.from === 'mostro' && Math.abs(q.x / FP - x) < 80 && (q.x < p.x) === (q.vx > 0) && y - q.y / FP < 45);
       if (low) { this.queue = rep(7, { jump: true }); return I(); }
@@ -81,12 +97,20 @@ export class Bot {
       if (this.bossWait > 0) { this.bossWait--; return I(); }
       if (boss.stun > 0 || p.energy < ENERGY_MAX) return I();
       this.bossWait = 60;
+      const ask = s.askOf(boss);
+      if (ask) {
+        if (ask[0] === ask[1]) return this.play(s, dir, HOLD[ask[0]!]);
+        // la prima è quella a cui risponde un gregario, la seconda arriva insieme alla risposta
+        const first = ask.find((k) => s.companions.some((c) => c.state === 'segue' && REPLIES[c.kind] === k)) ?? ask[0]!, second = ask.find((k) => k !== first)!;
+        const wait = Math.max(1, Math.round(32 + a / 8 - HOLD[second] - (a - 55) / NOTES[second].speed));
+        return this.play(s, dir, HOLD[first], [...rep(wait), ...rep(HOLD[second], { note: true })]);
+      }
       return boss.need === 2 ? this.play(s, dir, 3, [...rep(24), ...rep(3, { note: true })])
         : this.play(s, dir, 50, [...rep(3, { note: true }), ...rep(20), ...rep(3, { note: true }), ...rep(8), ...rep(3, { note: true })]);
     }
     // stanza silenziosa: va incontro ai rumori, ma non sotto a quelli che picchiano
     const arena = s.arenas.findIndex((q) => q.phase === 'attiva');
-    if (arena >= 0 && !boss) {
+    if (arena >= 0 && !boss && y > s.level.arenas[arena]!.area.t) {
       const m = live.filter((q) => q.arena === arena).sort((a, b) => Math.abs(dx(a)) - Math.abs(dx(b)))[0], area = s.level.arenas[arena]!.area;
       if (m && Math.abs(dx(m)) > 150) return I({ left: dx(m) < 0, right: dx(m) > 0 });
       if (x < area.l + 90) return I({ right: true });
@@ -99,6 +123,7 @@ export class Bot {
   private travel(s: Sim, w: Way, x: number, y: number, ground: boolean): Input {
     const p = s.players[0]!, l = s.level, i = I();
     const steer = (to: number): void => { if (x < to - 5) i.right = true; else if (x > to + 5) i.left = true; };
+    const lid = (c: number, fy: number): number => l.keys.findIndex((k) => k.mode === 'foro' && c > k.x && c < k.x + k.w && Math.abs(k.y - fy) < 8);
     const di = l.drums.findIndex((d) => x > d.x - 12 && x < d.x + d.w + 12 && y <= d.y);
     switch (w.how) {
       case 'attendi':
@@ -107,16 +132,23 @@ export class Bot {
         if (y - w.y > 40) return i; // l'ascensore sta salendo
         if (y - w.y < 4 || Math.abs(x - w.x) < 200) { if (Math.abs(x - w.x) < 40 || x > w.x) { this.way++; return i; } }
         steer(w.x); return i;
-      case 'soffio':
-{
-          const h = l.horns.filter((q) => q.dir === 'su').sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
-          if (h && y > w.y + 2 && (ground || Math.abs(h.x - x) < 40)) { steer(h.x); return i; }
+      case 'zattera':
+        if (y < w.y - 20) { steer(w.x); return i; }
+        this.way++; return i;
+      case 'foro':
+        // fermo sul coperchio finché si apre
+        steer(w.x); return i;
+      case 'soffio': {
+          const h = l.horns.filter((q) => q.dir === 'su').sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))[0];
+          if (h && y > w.y + 2) { if (!ground && p.canDouble && Math.abs(p.vy) < FP && y - w.y < 100) i.jump = !p.prev.jump; steer(h.x); return i; }
           steer(w.x);
-          if (!ground) i.jump = s.pieces.mantice;
+          if (!ground) i.jump = p.canDouble && p.vy > -FP && y > w.y - 4 ? !p.prev.jump : s.pieces.mantice;
           return i;
         }
       case 'ritmo': case 'salta': case 'plana': {
         if (ground && !this.launched) {
+          const lk = lid(w.x, w.y);
+          if (lk >= 0 && [16, 24, 32, 44, 54].some((d) => lidOpen(l.keys[lk]!, s.beat + d))) { if (Math.abs(w.x - x) > 170) steer(w.x); return i; }
           if (w.how === 'ritmo') {
             const q = l.keys.flatMap((k, g) => k.mode === 'tempo' ? Array.from({ length: k.n }, (_, n) => ({ c: k.x + (n + 0.5) * k.w, off: s.keyOff[g]![n]!, up: (Math.floor((s.beat + 20) / 64) + n) % 2 === 0 })) : []).find((k) => Math.abs(k.c - w.x) < 8);
             if (q && (!q.up || q.off > 6 * FP)) return i;
@@ -141,7 +173,7 @@ export class Bot {
     }
     steer(w.x);
     if (ground) for (const h of l.horns) if (h.dir === 'giu') {
-      const r = hornRect(h), a = r.l / FP - x, n = Math.ceil((r.r - r.l) / FP / 3.2 + 14);
+      const r = hornRect(h), a = w.x > x ? r.l / FP - x : x - r.r / FP, n = Math.ceil((r.r - r.l) / FP / 3.2 + 14);
       if (r.b / FP < y - 40 || r.t / FP > y) continue;
       if (a > 0 && a < 26 && Array.from({ length: n }, (_, k) => hornState(h, s.beat + k)).includes('soffia')) return I();
     }

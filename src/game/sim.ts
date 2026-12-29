@@ -1,12 +1,12 @@
 import {
-  ACCEL, BAR, BEAT_WINDOW, CELL, CHORD_WINDOW, COYOTE, DETUNED, DOUBLE_V, DRUM_GRACE, ECHO_WAIT, ENERGY_DRAIN, ENERGY_MAX,
-  ENERGY_MIN, ENERGY_REGEN, FP, GLIDE, GRAVITY, HAND, INVULN, JUMP_BUFFER, JUMP_CUT, JUMP_V, MAX_FALL, MAX_HEALTH, MAX_RESTS,
-  PLAYER_H, PLAYER_W, QUARTER, REGEN_DELAY, REPLY, REST_TICKS, RUN, RUN_PLAYING, SPAWN_TICKS, START_LIVES, TILE, px,
+  ACCEL, BAR, BEAT_WINDOW, CELL, CHORD_WINDOW, COYOTE, DETUNED, DOUBLE_V, DRUM_GRACE, DUET_WINDOW, ECHO_WAIT, ENERGY_DRAIN, ENERGY_MAX,
+  ENERGY_MIN, ENERGY_REGEN, FP, GLIDE, GRAVITY, HAND, INVULN, JUMP_BUFFER, JUMP_CUT, JUMP_V, MAX_BAND, MAX_FALL, MAX_HEALTH, MAX_RESTS,
+  PLAYER_H, PLAYER_W, QUARTER, REGEN_DELAY, REPLY, REST_TICKS, RUN, RUN_PLAYING, SILENCE, SPAWN_TICKS, START_LIVES, TILE, px,
 } from './const.ts';
-import { stringY, surfaceCells, tileAt, type ArenaDef, type HornDef, type Level, type MonsterDef, type Rect } from './level.ts';
+import { stringY, surfaceCells, tileAt, type ArenaDef, type HornDef, type KeysDef, type Level, type MonsterDef, type Rect } from './level.ts';
 import {
   MONSTERS, NOTES, NO_INPUT, noteForHold, REPLIES, tintOf,
-  type Companion, type CompanionKind, type GameEvent, type Input, type Monster, type NoteKind, type Piece, type Player, type Shot, type Vec, type Voice,
+  type Companion, type CompanionKind, type GameEvent, type Heard, type Input, type Monster, type NoteKind, type Piece, type Player, type Shot, type Vec, type Voice,
 } from './types.ts';
 
 export type Status = 'gioco' | 'vinto' | 'perso';
@@ -26,6 +26,15 @@ export function pitchAt(level: Level, yFp: number): number {
 export function humOpen(beat: number, phase: number): boolean {
   const k = (beat + phase) % 64;
   return k <= 12 || k >= 52;
+}
+
+/** Il foro è aperto mezza battuta su una. */
+export const lidOpen = (d: KeysDef, beat: number): boolean => (beat + (d.offset ?? 0)) % BAR >= 64;
+
+/** Quante delle durate richieste sono coperte, ognuna da una voce diversa. */
+export function covered(voices: readonly Heard[], ask: readonly NoteKind[]): number {
+  const left = [...voices];
+  return ask.filter((k) => { const i = left.findIndex((v) => v.k === k); if (i < 0) return false; left.splice(i, 1); return true; }).length;
 }
 
 export function hornState(h: HornDef, beat: number): HornState {
@@ -68,6 +77,13 @@ export class Sim {
   restsLeft: boolean[];
   readonly pieces: Record<Piece, boolean> = { timpano: false, martelletto: false, mantice: false };
   companions: Companion[] = [];
+  /** chi aspetta al leggio quando l'orchestra è al completo */
+  bench: CompanionKind[] = [];
+  seals: { open: boolean; voices: Heard[]; t: number }[];
+  chases: { y: number; state: 'fermo' | 'sale' | 'finito' }[];
+  escortHits = 0;
+  private stolen = false; private atStand = false;
+  private readonly counted: Uint8Array;
   arenas: ArenaState[];
   /** scostamento verticale di ogni tasto (FP, positivo in giù) e tasto premuto per gruppo */
   keyOff: number[][]; keyDown: number[][];
@@ -87,6 +103,7 @@ export class Sim {
     this.level = level;
     this.cw = (level.w * TILE) / CELL; this.ch = (level.h * TILE) / CELL;
     this.paint = new Uint8Array(this.cw * this.ch);
+    this.counted = new Uint8Array(this.cw * this.ch);
     this.surface = surfaceCells(level);
     this.surfaceTotal = this.surface.reduce((a, b) => a + b, 0);
     this.stringVib = level.strings.map(() => 0);
@@ -97,9 +114,12 @@ export class Sim {
     this.restsLeft = level.rests.map(() => true);
     this.keyOff = level.keys.map((k) => Array.from({ length: k.n }, () => 0));
     this.keyDown = level.keys.map(() => []);
-    this.arenas = level.arenas.map((a) => ({ phase: a.cp < startCheckpoint ? 'piena' : 'attesa', done: 0, next: 0, wait: 0, cells: [], total: 1 }));
+    this.arenas = level.arenas.map((a) => ({ phase: a.cp < startCheckpoint ? 'piena' : 'attesa', done: a.cp < startCheckpoint ? a.need : 0, next: 0, wait: 0, cells: [], total: 1 }));
+    this.seals = level.seals.map((s) => ({ open: s.cp < startCheckpoint, voices: [], t: 0 }));
+    this.chases = level.chases.map((c) => ({ y: px(c.from), state: 'fermo' }));
+    this.stolen = level.theft === undefined || startCheckpoint > 0;
     for (const k of level.start.pieces) this.pieces[k] = true;
-    if (level.piece.cp < startCheckpoint) this.pieces[level.piece.kind] = true;
+    if (level.piece && level.piece.cp < startCheckpoint) this.pieces[level.piece.kind] = true;
     const cp = level.checkpoints[startCheckpoint] ?? level.checkpoints[0]!;
     for (let i = 0; i < playerCount; i++) {
       this.players.push({
@@ -112,7 +132,7 @@ export class Sim {
       });
     }
     level.monsters.forEach((d, i) => this.addMonster(d, i));
-    for (const k of level.start.companions) this.join(k);
+    if (level.theft === undefined || startCheckpoint === 0) for (const k of level.start.companions) this.join(k);
     level.arenas.forEach((a) => { if (a.cp < startCheckpoint && a.reward) this.join(a.reward); });
     this.events = [];
   }
@@ -121,7 +141,7 @@ export class Sim {
     const m: Monster = {
       id: this.nextId++, kind: d.kind, x: px(d.x), y: px(d.y), vx: 0, vy: 0, hp: MONSTERS[d.kind].hp, face: -1,
       phase: d.phase, minX: px(d.min), maxX: px(d.max), homeY: px(d.y), perch: d.perch ?? -1, arena, def, born,
-      falling: 0, hurt: 0, clang: 0, stun: 0, echoIn: 0, echoKind: 'semicroma', echoPitch: 0, echoNote: 0, voices: [], need: 0,
+      falling: 0, hurt: 0, clang: 0, stun: 0, echoIn: 0, echoKind: 'semicroma', echoPitch: 0, echoNote: 0, voices: [], need: 0, asks: null, full: 0, escort: false,
     };
     this.monsters.push(m);
     if (born > 0) this.events.push({ t: 'spawn', kind: d.kind, x: m.x, y: m.y });
@@ -130,7 +150,10 @@ export class Sim {
   private join(kind: CompanionKind): void {
     if (this.companions.some((c) => c.kind === kind)) return;
     const p = this.players[0]!;
-    this.companions.push({ kind, x: p.x - px(30 * (this.companions.length + 1)), y: p.y - px(30), face: 1, state: 'segue', t: 0, reply: 0, pitch: 0, onBeat: false, invuln: 60 });
+    this.bench = this.bench.filter((k) => k !== kind);
+    // al completo: chi sta in coda va al leggio, il nuovo si mette davanti
+    if (this.companions.length >= MAX_BAND && !this.level.gym && !this.level.tutti) this.bench.push(this.companions.pop()!.kind);
+    this.companions.unshift({ kind, x: p.x - px(30), y: p.y - px(30), face: 1, state: 'segue', t: 0, reply: 0, pitch: 0, onBeat: false, invuln: 60 });
     this.events.push({ t: 'companion', kind, how: 'nuovo', x: p.x, y: p.y });
   }
 
@@ -143,6 +166,8 @@ export class Sim {
     if (p.holding) this.events.push({ t: 'noteStop', player: 0, kind: noteForHold(p.hold), pitch: p.pitch, cancelled: true });
     this.monsters = []; this.shots = []; this.respawns = []; this.trail = [];
     this.arenas = this.level.arenas.map(() => ({ phase: 'attesa', done: 0, next: 0, wait: 0, cells: [], total: 1 }));
+    this.seals = this.level.seals.map(() => ({ open: false, voices: [], t: 0 }));
+    this.chases = this.level.chases.map((c) => ({ y: px(c.from), state: 'fermo' }));
     this.level.monsters.forEach((d, k) => this.addMonster(d, k));
     p.checkpoint = i; p.holding = false; p.resting = 0; p.respawn = 0; p.health = MAX_HEALTH;
     this.placeAtCheckpoint(p);
@@ -151,7 +176,7 @@ export class Sim {
     this.companions.forEach((c, k) => { const q = this.trail[13 * (k + 1)]!; Object.assign(c, { state: 'segue', reply: 0, x: q.x, y: q.y }); });
   }
 
-  get hasPiece(): boolean { return this.pieces[this.level.piece.kind]; }
+  get hasPiece(): boolean { return !this.level.piece || this.pieces[this.level.piece.kind]; }
   get frozen(): boolean { return this.players.some((p) => p.resting > 0); }
   get colour(): number { return this.surfaceTotal === 0 ? 0 : this.surfaceDone / this.surfaceTotal; }
   get checkpoint(): number { return Math.max(...this.players.map((p) => p.checkpoint)); }
@@ -169,6 +194,7 @@ export class Sim {
       this.beat++;
       for (const m of this.monsters) this.stepMonster(m);
       this.stepArenas();
+      this.stepChases();
       this.stepRespawns();
       this.level.horns.forEach((h, id) => {
         if ((this.beat + h.offset) % BAR === 88) this.events.push({ t: 'puff', id });
@@ -178,6 +204,7 @@ export class Sim {
     this.stepShots();
     this.contacts();
     this.companionContacts();
+    this.stepStands();
     this.monsters = this.monsters.filter((m) => m.hp > 0);
     const dec = (a: number[]): void => { for (let i = 0; i < a.length; i++) if (a[i]! > 0) a[i]!--; };
     dec(this.stringVib); dec(this.stringBend); dec(this.drumHit);
@@ -199,7 +226,8 @@ export class Sim {
     }
   }
   private paintCell(i: number, tint: number): void {
-    if (this.paint[i] === 0 && this.surface[i]) { this.surfaceDone++; this.score += 10; }
+    // conta la prima volta: il silenzio cancella il colore, non il merito
+    if (this.surface[i] && !this.counted[i]) { this.counted[i] = 1; this.surfaceDone++; this.score += 10; }
     this.paint[i] = tint;
   }
 
@@ -221,8 +249,9 @@ export class Sim {
         // compare lontano dai giocatori
         const far = (v: Vec): number => Math.min(...this.players.filter((p) => this.active(p)).map((p) => Math.abs(p.x / FP - v.x)), 9999);
         const at = [...a.spawns].sort((u, v) => Number(far(v) > 170) - Number(far(u) > 170))[s.next % 2]!;
+        const floor = a.floor + this.rideOf(i) / FP;
         this.addMonster({
-          kind, x: at.x, y: kind === 'fischio' ? a.floor - 150 : kind === 'larsen' ? a.floor - 22 : a.floor,
+          kind, x: at.x, y: kind === 'fischio' ? floor - 140 : kind === 'larsen' ? floor - 22 : floor,
           min: a.area.l + 40, max: a.area.r - 40, phase: (s.next * 37) % 128,
         }, -1, i, SPAWN_TICKS);
         s.next++; s.wait = a.boss ? 260 : 50;
@@ -236,7 +265,7 @@ export class Sim {
     for (let y = Math.floor(r.t / CELL); y < r.b / CELL; y++) for (let x = Math.floor(r.l / CELL); x < r.r / CELL; x++) {
       const i = y * this.cw + x;
       if (!this.surface[i] && tileAt(this.level, x >> 1, y >> 1) !== 0) continue;
-      if (this.paint[i] && this.surface[i]) this.surfaceDone--;
+      if (this.counted[i]) { this.counted[i] = 0; this.surfaceDone--; }
       this.paint[i] = 0; s.cells.push(i);
     }
     s.total = s.cells.length;
@@ -245,7 +274,11 @@ export class Sim {
     if (a.boss) {
       // non arriva mai a chiudere il giocatore contro la porta
       const m = this.addMonster({ kind: 'cacofonia', x: a.area.r - 170, y: a.floor, min: a.area.l + 400, max: a.area.r - 80, phase: 0 }, -1, id, SPAWN_TICKS * 2);
-      m.hp = a.boss.hp; m.need = a.boss.voices;
+      // gli accordi riusciti durante la salita valgono già qui
+      const early = Math.min(this.escortHits, a.boss.hp - 1);
+      this.monsters.forEach((q) => { if (q.escort) q.hp = 0; });
+      m.hp = a.boss.hp - early; m.full = a.boss.hp; m.need = a.boss.voices; m.asks = a.boss.asks ?? null;
+      for (let k = 0; k < early; k++) this.fillArena(id, m.x, m.y, 18);
     }
     this.events.push({ t: 'arenaStart', id, boss: !!a.boss });
   }
@@ -267,7 +300,60 @@ export class Sim {
     this.events.push({ t: 'arenaEnd', id, boss: !!a.boss });
   }
 
+  /** di quanto è scesa la stanza (FP) */
+  private rideOf(arena: number): number {
+    const g = this.level.keys.findIndex((k) => k.mode === 'zattera' && k.arena === arena);
+    return g < 0 ? 0 : this.keyOff[g]![0]!;
+  }
+
+  // ---------------------------------------------------------------- silenzio che sale
+
+  private stepChases(): void {
+    this.level.chases.forEach((c, i) => {
+      const s = this.chases[i]!, lead = this.players.filter((p) => this.active(p) && p.x > px(c.l) && p.x < px(c.r) && p.y < px(c.from + TILE)).sort((a, b) => a.y - b.y)[0];
+      if (s.state === 'fermo') {
+        if (!lead || lead.y > px(c.from - TILE * 5) || lead.y < px(c.top - TILE * 2)) return;
+        s.state = 'sale'; this.events.push({ t: 'silence' });
+        if (c.escort) {
+          const m = this.addMonster({ kind: 'cacofonia', x: (c.l + c.r) / 2, y: lead.y / FP - 120, min: c.l + 70, max: c.r - 70, phase: 0 }, -1, -1, SPAWN_TICKS * 2);
+          m.escort = true; m.hp = 99; m.need = 2;
+        }
+        return;
+      }
+      if (s.state === 'finito') return;
+      // rallenta sul colore: guarda le quattro righe che sta per coprire
+      const x0 = Math.floor(c.l / CELL), x1 = Math.ceil(c.r / CELL), row = Math.floor(s.y / FP / CELL);
+      let on = 0, all = 0;
+      for (let y = Math.max(0, row - 4); y < row; y++) for (let x = x0; x < x1; x++) { if (tileAt(this.level, x >> 1, y >> 1) === 1) continue; all++; if (this.paint[y * this.cw + x]) on++; }
+      const far = lead && s.y - lead.y > px(TILE * 13);
+      s.y -= far ? px(1.5) : Math.trunc(px(SILENCE) * (1 - 0.7 * (all ? on / all : 0)));
+      for (let y = row; y < Math.min(this.ch, row + 3); y++) for (let x = x0; x < x1; x++) if (y * CELL * FP > s.y) this.paint[y * this.cw + x] = 0;
+      if (s.y <= px(c.top)) { s.y = px(c.top); s.state = 'finito'; this.monsters.forEach((m) => { if (m.escort) m.hp = 0; }); }
+      for (const p of this.players) if (this.active(p) && p.x > px(c.l) && p.x < px(c.r) && p.y - px(10) > s.y) this.hurt(p, 0, true);
+    });
+  }
+
+  // ---------------------------------------------------------------- sigilli
+
+  sealRect(i: number): Rect { const d = this.level.seals[i]!; return scaled({ l: d.x, r: d.x + TILE, t: d.y - d.h, b: d.y }); }
+  private hitSeals(s: Shot): void {
+    const r = this.shotRect(s);
+    this.level.seals.forEach((d, i) => {
+      const q = this.seals[i]!;
+      if (q.open || s.hits.includes(-1 - i) || !overlap(r, this.sealRect(i))) return;
+      s.hits.push(-1 - i);
+      if (s.kind !== d.ask) { this.events.push({ t: 'clang', x: px(d.x), y: s.y }); return; }
+      q.voices = q.voices.filter((v) => v.v !== s.voice && this.tick - v.t <= DUET_WINDOW);
+      q.voices.push({ v: s.voice, t: this.tick, k: s.kind });
+      if (q.voices.length < 2) { this.events.push({ t: 'voice', x: px(d.x + 16), y: s.y, n: 1, of: 2 }); return; }
+      q.open = true; q.voices = []; q.t = this.level.gym ? 150 : 0; this.score += 500;
+      this.colourDisc(px(d.x), s.y, 170, s.pitch, s.kind);
+      this.events.push({ t: 'seal', ask: d.ask, x: px(d.x + 16), y: s.y });
+    });
+  }
+
   private stepRespawns(): void {
+    for (const q of this.seals) if (q.t > 0 && --q.t === 0) q.open = false;
     for (const r of this.respawns) if (--r.t === 0) this.addMonster(this.level.monsters[r.def]!, r.def, -1, SPAWN_TICKS);
     this.respawns = this.respawns.filter((r) => r.t > 0);
   }
@@ -279,14 +365,23 @@ export class Sim {
     return { l, r: l + d.w * FP, t, b: t + d.h * FP };
   }
 
+  /** un foro aperto non regge e non blocca */
+  solidKey(g: number): boolean { const d = this.level.keys[g]!; return d.mode !== 'foro' || !lidOpen(d, this.beat); }
+
   private stepKeys(): void {
     this.level.keys.forEach((d, g) => {
+      if (d.mode === 'foro') return;
       const off = this.keyOff[g]!, down = this.keyDown[g]!;
       for (let k = 0; k < d.n; k++) {
         if (d.mode === 'tempo') off[k] = toward(off[k]!, (Math.floor(this.beat / 64) + k) % 2 === 0 ? 0 : px(d.travel), px(5));
         else if (d.mode === 'altalena') // rilasciati tornano lenti: chi salta trova ancora alto il tasto vicino
           off[k] = toward(off[k]!, down.length === 0 ? 0 : px(down.includes(k) ? d.travel : -d.travel), down.length === 0 ? px(0.4) : px(1.5));
-        else if (this.arenas[d.arena ?? 0]?.phase === 'piena') off[k] = toward(off[k]!, down.length ? px(-d.travel) : 0, px(2));
+        else if (d.mode === 'zattera') {
+          const a = this.arenas[d.arena ?? 0]!, need = this.level.arenas[d.arena ?? 0]!.need, was = off[k]!;
+          off[k] = toward(was, Math.trunc((px(d.travel) * a.done) / need), px(2));
+          const by = off[k]! - was;
+          if (by) for (const m of this.monsters) if (m.arena === d.arena) { m.y += by; m.homeY += by; }
+        } else if (this.arenas[d.arena ?? 0]?.phase === 'piena') off[k] = toward(off[k]!, down.length ? px(-d.travel) : 0, px(2));
       }
       this.keyDown[g] = [];
     });
@@ -296,6 +391,7 @@ export class Sim {
   private keyUnder(x: number, feet: number, reach: number): { g: number; k: number; top: number } | null {
     let best: { g: number; k: number; top: number } | null = null;
     for (let g = 0; g < this.keyOff.length; g++) for (let k = 0; k < this.keyOff[g]!.length; k++) {
+      if (!this.solidKey(g)) continue;
       const r = this.keyRect(g, k);
       if (x + HALF_W <= r.l || x - HALF_W >= r.r || Math.abs(r.t - feet) > reach) continue;
       if (!best || r.t < best.top) best = { g, k, top: r.t };
@@ -317,15 +413,15 @@ export class Sim {
     const c0 = Math.floor((x - HALF_W) / TFP), c1 = Math.floor((x + HALF_W - 1) / TFP);
     for (let ty = t0; ty <= t1; ty++) for (let tx = c0; tx <= c1; tx++) if (tileAt(this.level, tx, ty) === 1) return true;
     const b: Rect = { l: x - HALF_W, r: x + HALF_W, t: feet - PLAYER_H * FP, b: feet - 1 };
-    for (let g = 0; g < this.keyOff.length; g++) for (let k = 0; k < this.keyOff[g]!.length; k++) if (overlap(b, this.keyRect(g, k))) return true;
+    for (let g = 0; g < this.keyOff.length; g++) for (let k = 0; k < this.keyOff[g]!.length; k++) if (this.solidKey(g) && overlap(b, this.keyRect(g, k))) return true;
     return this.closedDoors().some((d) => overlap(b, d));
   }
 
   closedDoors(): Rect[] {
-    return this.level.arenas.flatMap((a, i) => {
+    return this.level.seals.flatMap((_, i) => (this.seals[i]!.open ? [] : [this.sealRect(i)])).concat(this.level.arenas.flatMap((a, i) => {
       const f = this.arenas[i]!.phase;
       return f === 'piena' ? [] : [...a.exits, ...(f === 'attiva' ? a.doors : [])].map(scaled);
-    });
+    }));
   }
 
   private stepPlayer(p: Player, inp: Input): void {
@@ -541,6 +637,7 @@ export class Sim {
       return;
     }
     for (let g = 0; g < this.keyOff.length; g++) for (let k = 0; k < this.keyOff[g]!.length; k++) {
+      if (!this.solidKey(g)) continue;
       const q = this.keyRect(g, k);
       if (p.x + HALF_W <= q.l || p.x - HALF_W >= q.r || from > q.t + px(8) || to < q.t) continue;
       this.standOnKey(p, { g, k, top: q.t });
@@ -597,6 +694,7 @@ export class Sim {
     const c = this.level.checkpoints[this.checkpoint]!;
     p.checkpoint = this.checkpoint;
     Object.assign(p, { x: px(c.x), y: px(c.y), vx: 0, vy: 0, face: 1, ground: 'terra', invuln: INVULN - 14, energy: ENERGY_MAX, drumId: -1, hold: 0 });
+    this.chases.forEach((s) => { if (s.state === 'sale') s.y = Math.max(s.y, px(c.y + TILE * 9)); });
     for (const q of this.companions) if (p.id === 0 && q.state === 'segue') { q.x = p.x; q.y = p.y - px(30); }
   }
 
@@ -653,7 +751,10 @@ export class Sim {
       if (d < bd) { bd = d; best = m; }
     }
     let dx = c.face * FP, dy = 0;
-    if (best) { dx = best.x - c.x; dy = best.y - px(MONSTERS[best.kind].h / 2) - c.y; }
+    // guardando un sigillo che chiede questa durata, si risponde a quello
+    const seal = this.level.seals.find((d, i) => !this.seals[i]!.open && d.ask === kind && (px(d.x + 16) - c.x) * c.face > 0 && Math.abs(px(d.x + 16) - c.x) + Math.abs(px(d.y - 30) - c.y) < px(460));
+    if (seal) { dx = px(seal.x + 16) - c.x; dy = px(seal.y - 30) - c.y; }
+    else if (best) { dx = best.x - c.x; dy = best.y - px(MONSTERS[best.kind].h / 2) - c.y; }
     const len = Math.max(1, Math.sqrt(dx * dx + dy * dy));
     this.shots.push({
       id: this.nextId++, from: 'gregario', voice: c.kind, noteId: this.nextId++, x: c.x, y: c.y,
@@ -721,6 +822,12 @@ export class Sim {
         const p = this.nearest(m.x, m.y), k = (this.beat + m.phase) % 224;
         if (!p) break;
         m.face = p.x < m.x ? -1 : 1;
+        if (m.escort) {
+          m.y = toward(m.y, p.y - px(90), px(1.3));
+          m.x = toward(m.x, p.x < (m.minX + m.maxX) / 2 ? m.maxX : m.minX, px(1));
+          if (k === 223) this.spit(m, p);
+          break;
+        }
         if (k < 160) m.x = Math.min(m.maxX, Math.max(m.minX, m.x + m.face * px(0.45)));
         // due frammenti: uno basso da saltare, uno alto sotto cui restare
         if (k === 223) for (const h of [16, 140]) {
@@ -755,6 +862,15 @@ export class Sim {
         break;
       }
     }
+  }
+
+  /** frammento mirato, lento: si schiva o si taglia con la lama */
+  private spit(m: Monster, p: Player): void {
+    const y0 = m.y - px(75), dx = p.x - m.x, dy = p.y - px(20) - y0, len = Math.max(1, Math.sqrt(dx * dx + dy * dy)), v = px(2.6);
+    this.shots.push({
+      id: this.nextId++, from: 'mostro', voice: 'g0', noteId: 0, x: m.x, y: y0, vx: Math.trunc((dx / len) * v), vy: Math.trunc((dy / len) * v),
+      kind: 'semiminima', pitch: 0, life: 150, onBeat: false, hits: [],
+    });
   }
 
   private echo(m: Monster, p: Player | undefined): void {
@@ -797,16 +913,28 @@ export class Sim {
     return true;
   }
 
+  /** durate richieste in questo momento */
+  askOf(m: Monster): NoteKind[] | null { return m.asks ? m.asks[(m.full - m.hp) % m.asks.length]! : null; }
+
   /** La Cacofonia cede solo a più voci diverse entro una finestra breve. */
   private chord(m: Monster, h: Hit): void {
     if (m.stun > 0) return;
-    m.voices = m.voices.filter((q) => q.v !== h.voice && this.tick - q.t <= CHORD_WINDOW);
-    m.voices.push({ v: h.voice, t: this.tick });
-    const y = m.y - px(75);
+    const y = m.y - px(75), ask = this.askOf(m);
+    if (ask && !ask.includes(h.kind)) { if (m.clang === 0) { m.clang = 20; this.events.push({ t: 'clang', x: m.x, y }); } return; }
+    m.voices = m.voices.filter((q) => q.v !== h.voice && this.tick - q.t <= (ask ? DUET_WINDOW : CHORD_WINDOW));
+    m.voices.push({ v: h.voice, t: this.tick, k: h.kind });
     // in palestra le voci richieste seguono i gregari attivi
-    const need = this.level.gym ? Math.min(3, Math.max(2, 1 + this.companions.length)) : m.need;
+    const need = this.level.gym ? Math.min(3, Math.max(2, 1 + this.companions.length)) : ask ? ask.length : m.need;
     m.need = need;
-    if (m.voices.length < need) { this.events.push({ t: 'voice', x: m.x, y, n: m.voices.length }); return; }
+    const got = ask ? covered(m.voices, ask) : m.voices.length;
+    if (got < need) { this.events.push({ t: 'voice', x: m.x, y, n: got, of: need }); return; }
+    if (m.escort) {
+      // stordita: il silenzio arretra, e nello scontro in cima avrà un accordo in meno
+      m.voices = []; m.stun = 200; m.hurt = 16; this.escortHits++; this.score += 1000;
+      this.chases.forEach((s) => { if (s.state === 'sale') s.y += px(200); });
+      this.events.push({ t: 'chord', x: m.x, y, pitch: h.pitch });
+      return;
+    }
     m.voices = []; m.hp--; m.stun = 100; m.hurt = 16; this.score += 1000;
     this.events.push({ t: 'chord', x: m.x, y, pitch: h.pitch });
     if (m.hp <= 0) this.kill(m, h); else this.fillArena(m.arena, m.x, y, tintOf(h.pitch, h.kind));
@@ -856,6 +984,7 @@ export class Sim {
         if (n.power < 4) { s.life = 0; break; }
       }
       this.level.strings.forEach((_, i) => { if (this.touchesString(i, r)) this.pluck(i, s.pitch, 40); });
+      this.hitSeals(s);
       if (tileAt(this.level, Math.floor(s.x / TFP), Math.floor(s.y / TFP)) === 1 || this.closedDoors().some((d) => inside(d, s.x, s.y))) {
         s.life = 0; this.colourDisc(s.x, s.y, radius * 1.4, s.pitch, s.kind);
       }
@@ -874,7 +1003,7 @@ export class Sim {
       if (!this.active(p)) continue;
       const r = this.playerRect(p);
       if (!this.frozen) {
-        for (const m of this.monsters) if (m.hp > 0 && m.falling === 0 && m.born === 0) {
+        for (const m of this.monsters) if (m.hp > 0 && m.falling === 0 && m.born === 0 && !m.escort) {
           const b = this.monsterRect(m);
           if (!overlap(r, { l: b.l + px(5), r: b.r - px(5), t: b.t + px(4), b: b.b })) continue;
           // martelletto: dall'alto si rimbalza
@@ -903,10 +1032,15 @@ export class Sim {
         this.restsLeft[i] = false; p.rests++; this.events.push({ t: 'restPick' });
       });
       const { piece, exit } = this.level;
-      if (!this.hasPiece && near(piece.x, piece.y, 28, 30)) {
+      if (piece && !this.hasPiece && near(piece.x, piece.y, 28, 30)) {
         this.pieces[piece.kind] = true; this.score += 2000;
         this.colourDisc(p.x, p.y, 260, pitchAt(this.level, p.y), 'minima');
         this.events.push({ t: 'piece', kind: piece.kind });
+      }
+      if (!this.stolen && p.x > px(this.level.theft!)) {
+        this.stolen = true; this.events.push({ t: 'theft' });
+        for (const c of this.companions) this.events.push({ t: 'companion', kind: c.kind, how: 'scordato', x: c.x, y: c.y });
+        this.companions = [];
       }
       if (this.hasPiece && near(exit.x, exit.y, 24, 50) && this.status === 'gioco') {
         this.status = 'vinto'; this.score += Math.round(this.colour * 100) * 100;
@@ -915,10 +1049,17 @@ export class Sim {
     }
   }
 
+  /** Leggio: chi è in coda lascia il posto a chi aspetta. Un cambio per ogni passaggio. */
+  private stepStands(): void {
+    const on = this.players.some((p) => this.active(p) && p.ground !== 'aria' && this.level.stands.some((s) => Math.abs(p.x - px(s.x)) < px(20) && Math.abs(p.y - px(s.y)) < px(20)));
+    if (on && !this.atStand && this.bench.length) { const k = this.bench[0]!; this.join(k); this.events.push({ t: 'swap', kind: k }); }
+    this.atStand = on;
+  }
+
   private companionContacts(): void {
     if (this.frozen) return;
     for (const c of this.companions) for (const m of this.monsters) {
-      if (m.hp > 0 && m.born === 0 && m.falling === 0 && overlap(this.companionRect(c), this.monsterRect(m))) this.detune(c);
+      if (m.hp > 0 && m.born === 0 && m.falling === 0 && !m.escort && overlap(this.companionRect(c), this.monsterRect(m))) this.detune(c);
     }
   }
 
@@ -931,6 +1072,7 @@ export class Sim {
     for (const m of this.monsters) [m.x, m.y, m.hp].forEach(mix);
     for (const c of this.companions) [c.x, c.y, c.t, c.reply].forEach(mix);
     for (const k of this.keyOff) k.forEach(mix);
+    for (const c of this.chases) mix(c.y);
     for (const s of this.shots) [s.x, s.y, s.life].forEach(mix);
     for (const c of this.paint) mix(c);
     return (h >>> 0).toString(16);

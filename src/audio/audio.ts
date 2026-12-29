@@ -18,6 +18,18 @@ const SONGS: Readonly<Record<string, Song>> = {
     chords: [[48, 60, 64, 67], [45, 60, 64, 69], [50, 62, 65, 69], [43, 59, 62, 65]],
     tune: [79, 76, 72, 0, 76, 0, 79, 0, 81, 0, 79, 76, 0, 74, 0, 0, 77, 74, 69, 0, 74, 0, 77, 0, 79, 0, 77, 74, 0, 71, 0, 0],
   },
+  Respiro: {
+    chords: [[50, 62, 65, 69], [43, 59, 62, 67], [48, 60, 64, 67], [45, 57, 60, 64]],
+    tune: [74, 0, 77, 0, 81, 0, 79, 77, 0, 0, 74, 0, 71, 0, 0, 0, 72, 0, 76, 0, 79, 0, 76, 0, 72, 0, 0, 69, 0, 0, 0, 0],
+  },
+  Canne: {
+    chords: [[38, 62, 65, 69], [43, 58, 62, 67], [45, 57, 61, 64], [38, 57, 62, 65]],
+    tune: [69, 0, 67, 69, 0, 0, 0, 0, 67, 65, 64, 62, 61, 0, 62, 0, 69, 0, 70, 0, 67, 0, 69, 0, 65, 0, 67, 0, 64, 0, 62, 0],
+  },
+  Tacet: {
+    chords: [[45, 57, 60, 64], [41, 57, 60, 65], [43, 59, 62, 67], [40, 56, 59, 64]],
+    tune: [76, 0, 0, 0, 74, 72, 0, 0, 72, 0, 0, 69, 0, 0, 0, 0, 74, 0, 0, 0, 71, 67, 0, 0, 71, 0, 0, 68, 0, 0, 0, 0],
+  },
   Fanfara: {
     chords: [[41, 57, 60, 65], [48, 60, 64, 67], [50, 62, 65, 69], [46, 58, 62, 65]],
     tune: [72, 0, 0, 72, 77, 0, 0, 0, 76, 0, 77, 0, 79, 0, 0, 0, 81, 0, 0, 79, 77, 0, 0, 0, 74, 0, 77, 0, 74, 0, 72, 0],
@@ -27,7 +39,7 @@ const SONGS: Readonly<Record<string, Song>> = {
 const HISS: Readonly<Record<MonsterKind, readonly [number, number, number]>> = {
   crepitio: [2400, 1, 0.05], ronzio: [120, 8, 0.5], fischio: [3400, 30, 0.35], larsen: [1100, 25, 0.3], bianco: [1800, 0.3, 0.09], cacofonia: [600, 0.4, 0.16],
 };
-const TIMBRE: Readonly<Record<CompanionKind, OscillatorType>> = { tamburino: 'triangle', violino: 'sawtooth', trombone: 'square' };
+const TIMBRE: Readonly<Record<CompanionKind, OscillatorType>> = { tamburino: 'triangle', violino: 'sawtooth', trombone: 'square', flauto: 'sine' };
 
 interface Voice { osc: OscillatorNode[]; gain: GainNode; filter: BiquadFilterNode }
 
@@ -110,6 +122,10 @@ export class Audio {
     spawn: (_, t) => this.hiss(t, 0.35, 0.08, 1500, 'bandpass', this.master),
     voice: (e, t) => this.tone(hz(72 + e.n * 4), t, 0.25, 0.16, 'triangle', this.master),
     chord: (_, t) => [48, 60, 64, 67, 72, 76].forEach((n) => this.tone(hz(n), t, 1.4, 0.13, 'sawtooth', this.master)),
+    seal: (_, t) => [60, 67, 72, 79].forEach((n, i) => this.tone(hz(n), t + i * 0.05, 0.8, 0.15, 'triangle', this.master)),
+    swap: (_, t) => [72, 67, 76].forEach((n, i) => this.tone(hz(n), t + i * 0.07, 0.2, 0.13, 'triangle', this.master)),
+    theft: (_, t) => { [72, 66, 61, 54, 47, 41].forEach((n, i) => this.tone(hz(n), t + i * 0.1, 0.5, 0.18, 'sawtooth', this.master)); this.hiss(t, 1.4, 0.4, 700, 'bandpass', this.master); },
+    silence: (_, t) => { this.tone(55, t, 2.2, 0.35, 'sine', this.master, 41); this.tone(58, t, 2.2, 0.22, 'sine', this.master, 43); },
     arenaStart: (e, t) => { this.hiss(t, 0.9, 0.2, 500, 'lowpass', this.master); if (e.boss) [45, 46, 51].forEach((n) => this.tone(hz(n), t, 1.5, 0.12, 'sawtooth', this.master)); },
     arenaEnd: (_, t) => [60, 64, 67, 72, 76, 79].forEach((n, i) => this.tone(hz(n), t + i * 0.07, 0.9, 0.13, 'triangle', this.master)),
     restStart: (_, t) => { this.music.gain.cancelScheduledValues(t); this.music.gain.setTargetAtTime(0, t, 0.02); },
@@ -170,6 +186,7 @@ export class Audio {
     // ogni gregario intonato porta la sua parte
     if (has('tamburino')) { if (s16 % 8 === 4) this.hiss(at, 0.13, 0.22, 1800, 'highpass', o); if (s16 === 10 || s16 === 15) this.hiss(at, 0.05, 0.1, 2400, 'highpass', o); }
     if (has('violino') && s16 % 8 === 0) this.tone(hz(chord[1 + ((step / 8) % 3)]! + 12), at, 1, 0.07, 'sawtooth', o);
+    if (has('flauto') && [2, 5, 7, 13].includes(s16)) this.tone(hz(chord[1 + (s16 % 3)]! + 24), at, 0.22, 0.07, 'sine', o);
     if (has('trombone') && [0, 3, 6, 10, 11].includes(s16)) this.tone(hz(chord[0] + 12), at, 0.28, 0.13, 'square', o);
     if (sim.hasPiece) { const n = song.tune[step % 32]!; if (n) this.tone(hz(n), at, 0.28, 0.1, sim.level.name === 'Ottantotto' ? 'triangle' : 'square', o); }
   }

@@ -1,6 +1,6 @@
 import { BAR, CELL, DETUNED, ENERGY_MAX, FP, HAND, INVULN, MAX_HEALTH, QUARTER, REST_TICKS, SPAWN_TICKS, TILE } from '../game/const.ts';
 import { tileAt, type Giant, type HornDef } from '../game/level.ts';
-import { hornRect, hornState, humOpen, type Sim } from '../game/sim.ts';
+import { covered, hornRect, hornState, humOpen, type Sim } from '../game/sim.ts';
 import {
   MONSTERS, NOTES, noteForHold, NOTE_ORDER, REPLIES, tintOf,
   type Companion, type CompanionKind, type GameEvent, type Monster, type NoteKind, type Piece, type Player,
@@ -85,6 +85,9 @@ export class Renderer {
       case 'arenaEnd': this.shake = 10; break;
       case 'noRest': this.noRest = 40; break;
       case 'stomp': this.shake = 3; break;
+      case 'seal': this.burst(e.x / FP, e.y / FP, kindColour(e.ask), 40, 8); this.shake = 6; this.labels.push({ x: e.x / FP, y: e.y / FP - 40, text: 'In due!', life: 50 }); break;
+      case 'theft': this.shake = 22; this.flash = 14; break;
+      case 'silence': this.shake = 8; break;
       case 'clang': this.burst(e.x / FP, e.y / FP - 30, INK, 5, 3); break;
       case 'hurt': this.shake = 9; this.flash = 8; break;
       case 'piece': this.shake = 8; break;
@@ -128,7 +131,9 @@ export class Renderer {
     this.drawStrings(sim);
     this.drawTiles(sim, L, U);
     this.drawKeys(sim, L);
+    this.drawStands(sim);
     this.drawDoors(sim);
+    this.drawSeals(sim);
     this.drawHorns(sim);
     this.drawDrums(sim);
     this.drawThings(sim);
@@ -136,6 +141,7 @@ export class Renderer {
     for (const p of sim.players) if (sim.active(p)) this.drawPlayer(sim, p);
     for (const c of sim.companions) this.drawCompanion(c);
     this.drawShots(sim);
+    this.drawRising(sim);
     this.drawBits();
     if (this.boxes) this.drawBoxes(sim);
     g.restore();
@@ -195,6 +201,10 @@ export class Renderer {
         g.fillStyle = C; g.fillRect(-145, 14, 290, 22); g.fillStyle = '#d6d6d6'; g.fillRect(-138, 36, 276, 26);
         g.fillStyle = C; for (let x = -130; x < 130; x += 19) if ((x + 130) % 133 > 5) g.fillRect(x, 36, 9, 15);
         g.fillRect(-120, 62, 13, 78); g.fillRect(107, 62, 13, 78); g.fillRect(-6, 62, 12, 78);
+        break;
+      case 'flauto':
+        g.save(); g.rotate(-0.32); g.fillStyle = A; g.beginPath(); g.roundRect(-148, -24, 296, 48, 20); g.fill(); g.fillStyle = C; g.fillRect(-92, -29, 13, 58); g.fillRect(62, -29, 13, 58);
+        for (let x = -60; x <= 40; x += 25) el(x, -4, 9, 9, B); el(-118, -4, 13, 8, C); g.restore();
         break;
       case 'canne':
         for (let i = 0; i < 7; i++) {
@@ -360,7 +370,7 @@ export class Renderer {
       g.fillStyle = INK; g.beginPath(); g.arc(f.x, y - 3, 4, 0, 7); g.fill();
     });
     l.rests.forEach((f, i) => { if (sim.restsLeft[i]) { const y = f.y - 26 + bob; g.fillStyle = WHITE; g.strokeStyle = INK; g.lineWidth = 2.5; g.beginPath(); g.arc(f.x, y, 17, 0, 7); g.fill(); g.stroke(); this.restIcon(f.x, y, 1); } });
-    if (!sim.hasPiece) {
+    if (l.piece && !sim.hasPiece) {
       const { x, y } = l.piece;
       g.strokeStyle = 'rgba(35,35,35,.35)'; g.lineWidth = 2; for (let k = 0; k < 8; k++) { const a = k * 0.785 + this.t * 0.01; g.beginPath(); g.moveTo(x + Math.cos(a) * 30, y - 30 + bob + Math.sin(a) * 30); g.lineTo(x + Math.cos(a) * 40, y - 30 + bob + Math.sin(a) * 40); g.stroke(); }
       this.pieceIcon(l.piece.kind, x, y - 34 + bob, 1.5);
@@ -413,6 +423,13 @@ export class Renderer {
       if (d.x + d.n * d.w < L || d.x > L + this.vw) return;
       for (let k = 0; k < d.n; k++) {
         const x = d.x + k * d.w, y = d.y + sim.keyOff[gi]![k]! / FP, on = sim.keyDown[gi]!.includes(k);
+        if (d.mode === 'foro') { this.drawLid(x, y, d.w, (sim.beat + (d.offset ?? 0)) % BAR); continue; }
+        if (d.mode === 'zattera') {
+          g.fillStyle = '#e4e4e4'; g.strokeStyle = INK; g.lineWidth = 3; g.fillRect(x, y, d.w, d.h); g.strokeRect(x, y, d.w, d.h);
+          g.fillStyle = INK; for (let q = CELL; q < d.w; q += CELL) g.fillRect(x + q - 1, y + 2, 2, d.h - 4);
+          g.lineWidth = 2; for (const q of [10, d.w - 10]) { g.beginPath(); g.moveTo(x + q, y); g.lineTo(x + q, d.y - 260); g.stroke(); }
+          continue;
+        }
         if (d.mode === 'ascensore') {
           const open = sim.arenas[d.arena ?? 0]!.phase === 'piena';
           g.fillStyle = open ? WHITE : MID; g.strokeStyle = INK; g.lineWidth = 3; g.fillRect(x + 1, y, d.w - 2, d.h); g.strokeRect(x + 1, y, d.w - 2, d.h);
@@ -425,6 +442,57 @@ export class Renderer {
         g.fillStyle = INK; g.fillRect(x + 1, y - 1, d.w - 2, 3);
         if (k > 0 && (k + gi) % 7 !== 3) { const top = Math.max(y, d.y + sim.keyOff[gi]![k - 1]! / FP); g.fillRect(x - 9, top + 18, 18, 74); }
       }
+    });
+  }
+
+  /** coperchio da chiave di flauto: trema prima di aprirsi, aperto si ribalta ai lati */
+  private drawLid(x: number, y: number, w: number, k: number): void {
+    const g = this.g, open = k >= 64, warn = !open && k > 38;
+    g.strokeStyle = INK; g.lineWidth = 3;
+    if (open) {
+      const f = Math.min(1, (k - 64) / 6);
+      for (const s of [0, 1]) { g.save(); g.translate(x + s * w, y + 3); g.rotate((s ? -1 : 1) * f * 1.4); g.fillStyle = MID; g.fillRect(s ? -w * 0.32 : 0, 0, w * 0.32, 9); g.strokeRect(s ? -w * 0.32 : 0, 0, w * 0.32, 9); g.restore(); }
+      return;
+    }
+    const j = warn ? Math.sin(k * 1.9) * 1.8 : 0;
+    g.fillStyle = warn ? '#a8a8a8' : WHITE; g.beginPath(); g.roundRect(x + 2, y + j, w - 4, 15, 7); g.fill(); g.stroke();
+    g.lineWidth = 2; g.beginPath(); g.ellipse(x + w / 2, y + 7 + j, w * 0.26, 4, 0, 0, 7); g.stroke();
+  }
+
+  /** sigillo: colonna di rumore con le due note che chiede */
+  private drawSeals(sim: Sim): void {
+    const g = this.g;
+    sim.level.seals.forEach((d, i) => {
+      const q = sim.seals[i]!, c = kindColour(d.ask);
+      if (q.open) { g.globalAlpha = 0.35; g.fillStyle = c; g.fillRect(d.x + 12, d.y - d.h, 8, d.h); g.globalAlpha = 1; return; }
+      const lit = q.voices.some((v) => sim.tick - v.t <= 60);
+      for (const [k, dy] of [-84, -30].entries()) {
+        g.fillStyle = k === 1 && lit ? c : WHITE; g.strokeStyle = INK; g.lineWidth = 3; g.beginPath(); g.arc(d.x + 16, d.y + dy, 25, 0, 7); g.fill(); g.stroke();
+        g.save(); g.translate(d.x + 13, d.y + dy + 8); this.noteShape(d.ask, 8, c); g.restore();
+      }
+    });
+  }
+
+  private drawStands(sim: Sim): void {
+    const g = this.g;
+    for (const s of sim.level.stands) {
+      g.strokeStyle = INK; g.lineWidth = 3; g.fillStyle = WHITE;
+      g.beginPath(); g.moveTo(s.x, s.y - 26); g.lineTo(s.x, s.y - 4); g.moveTo(s.x - 12, s.y); g.lineTo(s.x, s.y - 8); g.lineTo(s.x + 12, s.y); g.stroke();
+      g.beginPath(); g.moveTo(s.x - 20, s.y - 46); g.lineTo(s.x + 20, s.y - 46); g.lineTo(s.x + 16, s.y - 26); g.lineTo(s.x - 16, s.y - 26); g.closePath(); g.fill(); g.stroke();
+      const k = sim.bench[0];
+      if (k) { g.save(); g.translate(s.x, s.y - 68 + Math.sin(this.t * 0.08) * 3); this.companionShape(k, false); g.restore(); }
+    }
+  }
+
+  /** il silenzio: vuoto piatto, senza neve né colore */
+  private drawRising(sim: Sim): void {
+    const g = this.g;
+    sim.level.chases.forEach((c, i) => {
+      const s = sim.chases[i]!; if (s.state === 'fermo') return;
+      const y = s.y / FP, w = c.r - c.l;
+      g.fillStyle = 'rgba(24,24,24,.93)'; g.fillRect(c.l, y, w, Math.max(0, c.from + 10 * TILE - y));
+      g.fillStyle = WHITE; g.fillRect(c.l, y, w, 3);
+      g.fillStyle = 'rgba(244,244,244,.35)'; for (let q = 1; q < 5; q++) g.fillRect(c.l, y + q * 14, w, 1);
     });
   }
 
@@ -511,12 +579,22 @@ export class Renderer {
         break;
       }
       case 'cacofonia': {
+        if (m.escort) g.globalAlpha = 0.5;
         const st = m.stun > 0, q = st ? 0.78 : 1 + 0.05 * Math.sin(this.t * 0.2), k = (sim.beat + m.phase) % 224;
         g.save(); g.scale(q, q); this.static(150, 156, id, st ? 0.6 : 0.42, 34, hurt); g.restore();
         for (let i = 0; i < 5; i++) { g.save(); g.translate(0, -52 + i * 26); this.wave(130, (st ? 3 : 9) + i * 1.5, 14 + i * 13, i % 2 ? WHITE : INK, 4); g.restore(); }
-        if (!st && k > 180) { g.globalAlpha = (k - 180) / 44; g.fillStyle = INK; g.beginPath(); g.arc(m.face * 58, 58, 16, 0, 7); g.arc(m.face * 58, -64, 16, 0, 7); g.fill(); g.globalAlpha = 1; }
+        if (!st && k > 180 && m.escort) { g.globalAlpha = (k - 180) / 44; g.fillStyle = INK; g.beginPath(); g.arc(0, 0, 18, 0, 7); g.fill(); g.globalAlpha = 1; }
+        else if (!st && k > 180) { g.globalAlpha = (k - 180) / 44; g.fillStyle = INK; g.beginPath(); g.arc(m.face * 58, 58, 16, 0, 7); g.arc(m.face * 58, -64, 16, 0, 7); g.fill(); g.globalAlpha = 1; }
         // voci richieste per l'accordo, accese da quelle arrivate
-        const live = m.voices.filter((v) => sim.tick - v.t <= 36).length;
+        const ask = sim.askOf(m), live = m.voices.filter((v) => sim.tick - v.t <= (ask ? 60 : 36)).length;
+        if (ask) {
+          const got = covered(m.voices.filter((v) => sim.tick - v.t <= 60), ask);
+          ask.forEach((k2, i) => {
+            g.fillStyle = i < got ? kindColour(k2) : WHITE; g.strokeStyle = INK; g.lineWidth = 3; g.beginPath(); g.arc((i - (ask.length - 1) / 2) * 54, -112, 24, 0, 7); g.fill(); g.stroke();
+            g.save(); g.translate((i - (ask.length - 1) / 2) * 54 - 3, -104); this.noteShape(k2, 8, kindColour(k2)); g.restore();
+          });
+          break;
+        }
         for (let i = 0; i < m.need; i++) { g.fillStyle = i < live ? kindColour('minima') : WHITE; g.strokeStyle = INK; g.lineWidth = 3; g.beginPath(); g.arc((i - (m.need - 1) / 2) * 30, -104, 10, 0, 7); g.fill(); g.stroke(); }
         break;
       }
@@ -542,6 +620,8 @@ export class Renderer {
         g.fillStyle = WHITE; g.beginPath(); g.ellipse(0, -7, 13, 4.5, 0, 0, 7); g.fill(); g.stroke(); break;
       case 'violino':
         g.fillStyle = INK; g.fillRect(-2, -22, 4, 16); g.fillStyle = col; g.beginPath(); g.arc(0, -5, 8, 2.6, 6.8); g.arc(0, 8, 11, -0.9, 4.05); g.closePath(); g.fill(); g.stroke(); break;
+      case 'flauto':
+        g.save(); g.rotate(-0.5); g.beginPath(); g.roundRect(-20, -5, 40, 10, 4); g.fill(); g.stroke(); g.fillStyle = INK; for (const q of [-13, 9, 14]) { g.beginPath(); g.arc(q, 0, 1.7, 0, 7); g.fill(); } g.restore(); break;
       case 'trombone':
         g.beginPath(); g.moveTo(18, -13); g.quadraticCurveTo(12, -3, -4, -3); g.lineTo(-4, 5); g.quadraticCurveTo(12, 5, 18, 15); g.closePath(); g.fill(); g.stroke(); g.lineWidth = 4; g.beginPath(); g.moveTo(-4, 1); g.lineTo(-18, 1); g.lineTo(-18, 10); g.lineTo(2, 10); g.stroke(); break;
     }

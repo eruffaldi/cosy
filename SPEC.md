@@ -11,6 +11,8 @@ I test citati per ID sono in `src/tests/app.test.ts`. "Manuale" = da verificare 
 - **UR-06** Il giocatore shall costruire uno strumento raccogliendo pezzi che danno mosse.
 - **UR-07** Destri e mancini shall poter giocare senza configurare nulla; due persone su una sola tastiera.
 - **UR-13** Il giocatore shall poter provare ogni elemento isolato, senza penalità.
+- **UR-14** Il giocatore shall poter leggere la storia del gioco e com'è fatto, dalla schermata iniziale.
+- **UR-15** Il colore shall servire a proseguire anche fuori dalle stanze.
 - **UR-09** I nemici shall essere rumori, che le note intonano.
 - **UR-10** Zone di silenzio shall richiedere di essere riempite di colore per proseguire.
 - **UR-11** Il giocatore shall raccogliere gregari che formano un'orchestra, necessaria contro i rumori più difficili.
@@ -67,6 +69,15 @@ I test citati per ID sono in `src/tests/app.test.ts`. "Manuale" = da verificare 
 | SR-101 | In palestra danni e cadute shall non togliere vita, i rumori shall ricomparire, le stanze ripetersi | UR-13 | game/sim.ts | Test |
 | SR-102 | Gli aiuti della palestra shall restare spenti negli schemi | UR-13 | game/sim.ts | Test |
 | SR-103 | La palestra shall mostrare valore della nota, scarto dal tempo ed effetto, e offrire velocità 50, 75 e 100% | UR-13 | ui/gym.ts | Manuale |
+| SR-110 | Un foro shall reggere da chiuso e lasciar cadere da aperto, mezza battuta ciascuno | UR-12 | game/sim.ts | Test |
+| SR-111 | La stanza che scende shall calare di un gradino per rumore intonato, fino all'uscita | UR-10 | game/sim.ts | Test |
+| SR-112 | Al massimo tre gregari; il leggio shall scambiare l'ultimo della fila con chi aspetta, una volta per passaggio | UR-11 | game/sim.ts | Test |
+| SR-113 | Un sigillo shall aprirsi solo con due voci della durata richiesta entro 60 tick | UR-11 | game/sim.ts | Test |
+| SR-114 | Le richieste della Cacofonia shall contare voci diverse con le durate mostrate | UR-11 | game/sim.ts | Test |
+| SR-115 | Il silenzio shall salire, rallentare sul colore fino al 30%, fermarsi in pausa, togliere un quarto al contatto | UR-15 | game/sim.ts | Test |
+| SR-116 | Un accordo sulla Cacofonia che scorta la salita shall far arretrare il silenzio e togliere un accordo allo scontro finale | UR-11 | game/sim.ts | Test |
+| SR-117 | In Tacet l'orchestra shall sparire e tornare un musicista alla volta, ognuno seguito dal suo sigillo | UR-11, UR-12 | game/level.ts | Test |
+| SR-120 | About shall avere due pagine, storia e com'è fatto, raggiungibili dal titolo; la palestra dal fondo delle opzioni, se aperte dal titolo | UR-14 | ui/about.ts | Manuale |
 | SR-080 | L'audio shall seguire l'orologio di simulazione, mai guidarlo | UR-02 | audio/audio.ts | Ispezione |
 
 Scostamento dalla skill dei comandi: fino a 4 tasti per azione invece di 2, perché nel preset iniziale sono attivi insieme gli schemi per le due mani.
@@ -81,6 +92,8 @@ Scostamento dalla skill dei comandi: fino a 4 tasti per azione invece di 2, perc
 | RISK-05 | `localStorage` assente | try/catch, impostazioni valide per la sessione |
 | RISK-08 | Gregari persi, accordo impossibile, partita bloccata | Tornano sempre da soli (SR-093) |
 | RISK-09 | Gregari che combattono al posto del giocatore | Suonano solo in risposta a una sua nota |
+| RISK-10 | Formazione sbagliata davanti a un sigillo o a una richiesta | Leggio prima del sigillo e dentro le stanze finali; il gregario appena preso è sempre presente |
+| RISK-11 | Silenzio che raggiunge subito chi riparte | Dopo una caduta torna almeno 9 tile sotto il ritornello |
 | RISK-06 | Energia insufficiente davanti al Rumore bianco | La riserva si ricarica sempre in circa 1,6 s |
 | RISK-07 | Tastiere che perdono combinazioni in due | Tasti in zone separate, prova dal vivo in Comandi, gamepad |
 
@@ -94,6 +107,8 @@ Scostamento dalla skill dei comandi: fino a 4 tasti per azione invece di 2, perc
 | presa | Pausa rara invece che sempre disponibile | Rendeva il gioco troppo facile |
 | presa | La pausa raccolta dura una battuta, non un tempo | In mezzo secondo non si riesce a sfruttarla; da confermare giocando |
 | presa | Gregari: massimo tre, risposta a canone, nessun tasto in più | Leggibile e giocabile su telefono |
-| aperta | Mondi successivi: legni, organo | |
+| presa | Schemi 4–6 rompono la scaletta impara, combina, stanza, pezzo, boss | Dopo due schemi era prevedibile |
+| presa | In Tacet l'orchestra suona al completo | È il finale: vale la pena sentirli tutti e quattro |
+| proposta | Testo di About scritto da Claude | Da rivedere |
 | aperta | Musica composta dall'autore al posto di quella generata | |
 | aperta | Titolo | |
