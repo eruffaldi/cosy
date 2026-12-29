@@ -1,7 +1,7 @@
 import { ENERGY_MAX, FP, TILE } from './const.ts';
 import { stringY, tileAt, type Way } from './level.ts';
-import { hornRect, hornState, humOpen, keyUp, lidOpen, swingAt, type Sim } from './sim.ts';
-import { MONSTERS, NO_INPUT, NOTE_ORDER, NOTES, REPLIES, type Input, type Monster, type NoteKind } from './types.ts';
+import { hornRect, hornState, flowing, humOpen, keyUp, lidOpen, swingAt, type Sim } from './sim.ts';
+import { MONSTERS, NO_INPUT, NOTES, REPLIES, type Input, type Monster, type NoteKind } from './types.ts';
 
 const T = TILE;
 const I = (o: Partial<Input> = {}): Input => ({ ...NO_INPUT, ...o });
@@ -38,7 +38,8 @@ export class Bot {
     if (w?.how === 'cammina' && y > w.y + 60 && down) w = l.route[++this.way];
     if (!w) return I();
     if (w.how === 'dondola' && p.ground === 'pendolo' && Math.abs(l.swings[p.swingId]!.x - w.x) < 8) { this.way++; this.launched = false; return I(); }
-    if (ground && Math.abs(x - w.x) < 11 && Math.abs(y - w.y) < 40 && w.how !== 'attendi' && w.how !== 'zattera' && w.how !== 'dondola') { this.way++; this.launched = false; return I(); }
+    if (w.how === 'nuota' && Math.abs(x - w.x) < 14 && Math.abs(y - w.y) < 34) { this.way++; return I(); }
+    if (ground && Math.abs(x - w.x) < 11 && Math.abs(y - w.y) < 40 && w.how !== 'attendi' && w.how !== 'zattera' && w.how !== 'dondola' && w.how !== 'nuota') { this.way++; this.launched = false; return I(); }
     return this.travel(s, w, x, y, ground);
   }
 
@@ -53,8 +54,10 @@ export class Bot {
     const p = s.players[0]!, live = s.monsters.filter((m) => m.hp > 0 && m.born === 0 && m.falling === 0);
     const dx = (m: Monster): number => m.x / FP - x, my = (m: Monster): number => m.y / FP - MONSTERS[m.kind].h / 2;
     const hand = y - 22;
+    // cascata che scorre in mezzo, adesso o quando la nota ci arriva
+    const veil = (mx: number): boolean => s.level.waters.some((q) => q.kind === 'cascata' && (q.l - x) * (q.l - mx) < 0 && [0, 15, 30, 60].some((k) => flowing(q, s.beat + k)));
     const boss = live.find((m) => m.kind === 'cacofonia' && !m.escort), room = s.arenas.some((a) => a.phase === 'attiva');
-    const near = live.filter((m) => m.kind !== 'cacofonia' && Math.abs(dx(m)) < 200 && Math.abs(my(m) - hand) < MONSTERS[m.kind].h / 2 + 7).sort((a, b) => Math.abs(dx(a)) - Math.abs(dx(b)));
+    const near = live.filter((m) => m.kind !== 'cacofonia' && Math.abs(dx(m)) < 200 && !veil(m.x / FP) && Math.abs(my(m) - hand) < MONSTERS[m.kind].h / 2 + 7).sort((a, b) => Math.abs(dx(a)) - Math.abs(dx(b)));
     const how = s.level.route[this.way]?.how;
     // sotto la picchiata: scappa dalla parte opposta
     const dive = live.find((m) => m.kind === 'fischio' && Math.abs(dx(m)) < 240 && (s.beat + m.phase) % 192 > 130 && (s.beat + m.phase) % 192 < 160);
@@ -69,7 +72,8 @@ export class Bot {
         if (humOpen(s.beat + 14, m.phase) && humOpen(s.beat + 22, m.phase) && p.energy > 80) return this.play(s, dir, 3);
         return I();
       }
-      if (m.kind === 'larsen' && ground && how === 'cammina' && a < 170 && a > 50) { if (p.energy > 150) return this.play(s, dir, 3, [...rep(1), ...rep(23, { note: true })]); return I(); }
+      if (m.kind === 'larsen' && ground && room && a <= 60) return I({ left: dir > 0, right: dir < 0 });
+      if (m.kind === 'larsen' && ground && (how === 'cammina' || room) && a < 170 && a > 50) { if (p.energy > 150) return this.play(s, dir, 3, [...rep(1), ...rep(23, { note: true })]); return I(); }
       if (m.kind === 'bianco' && a < 200) {
         if (a < 90) return I({ left: dir > 0, right: dir < 0 });
         if (p.energy === ENERGY_MAX) return this.play(s, dir, 100);
@@ -96,13 +100,11 @@ export class Bot {
       if (a < 130) return I({ left: dir > 0, right: dir < 0, jump: s.tick % 40 < 20 });
       if (a > 260) return I({ left: dir < 0, right: dir > 0 });
       if (this.bossWait > 0) { this.bossWait--; return I(); }
-      if (boss.stun > 0 || p.energy < ENERGY_MAX) return I();
+      if (boss.stun > 0 || p.energy < ENERGY_MAX || veil(boss.x / FP)) return I();
       this.bossWait = 60;
       const ask = s.askOf(boss);
       if (ask) {
-        // oltre una cascata la nota arriva più lunga: ne suona una più breve
-        const through = s.level.waters.some((q) => q.kind === 'cascata' && (q.l - x) * (q.l - boss.x / FP) < 0);
-        if (ask[0] === ask[1]) return this.play(s, dir, HOLD[through ? NOTE_ORDER[Math.max(0, NOTE_ORDER.indexOf(ask[0]!) - 1)]! : ask[0]!]);
+        if (ask[0] === ask[1]) return this.play(s, dir, HOLD[ask[0]!]);
         // la prima è quella a cui risponde un gregario, la seconda arriva insieme alla risposta
         const first = ask.find((k) => s.companions.some((c) => c.state === 'segue' && REPLIES[c.kind] === k)) ?? ask[0]!, second = ask.find((k) => k !== first)!;
         const wait = Math.max(1, Math.round(32 + a / 8 - HOLD[second] - (a - 55) / NOTES[second].speed));
@@ -147,6 +149,7 @@ export class Bot {
           const own = p.ground === 'pendolo' ? swingAt(l.swings[p.swingId]!, s.beat + 6).x / FP - s.swings[p.swingId]!.x / FP : 0;
           const edge = p.ground === 'pendolo' || tileAt(l, Math.floor((x + 16) / T), Math.floor((y + 2) / T)) === 0;
           if (!edge) { i.right = true; return i; }
+          if (s.swingLoad[k]! < 0) return i;
           if (Math.abs(at - x - own) < 100) { i.jump = !p.prev.jump; if (i.jump) { this.jumpFor = 24; this.launched = true; } }
           return i;
         }

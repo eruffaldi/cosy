@@ -58,6 +58,12 @@ export const WATER_G = 36;
 export const WATER_FALL = px(2);
 export const STROKE_V = px(-4.6);
 /** Swing: l'ottavo in levare cade a due terzi del tempo; i tasti stanno su più a lungo in battere. */
+export const BREATH = 1; // fiato perso a ogni tick con la testa sotto
+export const FALLS_PERIOD = BAR * 2;
+export const FALLS_ON = 150;
+/** Pendolo fragile: quanto regge chi ci sta fermo, e quanto resta giù. */
+export const SWING_HOLD = 160;
+export const SWING_GONE = 110;
 export const OFFBEAT = 21;
 export const SWING_CUT = 76;
 export const FRAG_SCORE = 500;

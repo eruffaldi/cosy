@@ -1,6 +1,6 @@
-import { BAR, CELL, CHORD_WINDOW, DETUNED, DUET_WINDOW, ENERGY_MAX, FP, HAND, INVULN, MAX_HEALTH, OFFBEAT, QUARTER, REST_TICKS, SPAWN_TICKS, TILE } from '../game/const.ts';
+import { BAR, CELL, CHORD_WINDOW, DETUNED, DUET_WINDOW, ENERGY_MAX, FP, HAND, FALLS_PERIOD, INVULN, MAX_HEALTH, OFFBEAT, SWING_HOLD, QUARTER, REST_TICKS, SPAWN_TICKS, TILE } from '../game/const.ts';
 import { tileAt, type Giant, type HornDef } from '../game/level.ts';
-import { covered, hornRect, hornState, humOpen, type Sim } from '../game/sim.ts';
+import { covered, flowing, hornRect, hornState, humOpen, type Sim } from '../game/sim.ts';
 import {
   MONSTERS, NOTES, noteForHold, NOTE_ORDER, REPLIES, tintOf,
   type Companion, type CompanionKind, type GameEvent, type Monster, type NoteKind, type Piece, type Player,
@@ -87,7 +87,9 @@ export class Renderer {
       case 'stomp': this.shake = 3; break;
       case 'seal': this.burst(e.x / FP, e.y / FP, kindColour(e.ask), 40, 8); this.shake = 6; this.labels.push({ x: e.x / FP, y: e.y / FP - 40, text: 'In due!', life: 50 }); break;
       case 'splash': this.burst(e.x / FP, e.y / FP, PALE, 14, 4); break;
-      case 'stretch': this.burst(e.x / FP, e.y / FP, kindColour(e.kind), 10, 4); break;
+      case 'shrink': this.burst(e.x / FP, e.y / FP, kindColour(e.kind), 10, 4); break;
+      case 'douse': this.burst(e.x / FP, e.y / FP, MID, 12, 4); break;
+      case 'snap': this.burst(e.x / FP, e.y / FP, INK, 16, 5); this.shake = 6; break;
       case 'frag': this.burst(e.x / FP, e.y / FP, WHITE, 16, 5); this.burst(e.x / FP, e.y / FP, INK, 6, 4); this.labels.push({ x: e.x / FP, y: e.y / FP - 24, text: e.n === e.of ? 'Spartito completo!' : `Spartito ${e.n} di ${e.of}`, life: 70 }); break;
       case 'theft': this.shake = 22; this.flash = 14; break;
       case 'silence': this.shake = 8; break;
@@ -345,6 +347,12 @@ export class Renderer {
         g.stroke();
         g.strokeStyle = 'rgba(255,255,255,.5)'; g.lineWidth = 1.5;
         for (let k = 0; k < W / 40; k++) { const y = w.b - ((t * 0.6 + k * 53) % H); if (y > w.t + 8) { g.beginPath(); g.arc(w.l + 20 + k * 40 + Math.sin(y * 0.06) * 5, y, 3 + (k % 3), 0, 7); g.stroke(); } }
+        if (w.flow) { g.strokeStyle = 'rgba(255,255,255,.6)'; g.lineWidth = 2; for (let k = 0; k < W / 60; k++) { const x = (((k * 97 + t * w.flow * 2) % W) + W) % W, y = w.t + 24 + ((k * 61) % (H - 36)); g.beginPath(); g.moveTo(w.l + x, y); g.lineTo(Math.min(w.r, w.l + x + 22), y); g.stroke(); } }
+      } else if (!flowing(w, t)) {
+        // ferma: gocciola, più fitto quando sta per ripartire
+        const left = FALLS_PERIOD - ((t + (w.offset ?? 0)) % FALLS_PERIOD), n = left < 40 ? 9 : 3;
+        g.fillStyle = 'rgba(70,76,80,.55)'; for (let k = 0; k < n; k++) g.fillRect(w.l + 3 + ((k * 13) % (W - 6)), w.t + ((t * 7 + k * 131) % H), 3, 9);
+        g.strokeStyle = 'rgba(70,76,80,.25)'; g.lineWidth = 1; g.strokeRect(w.l, w.t, W, H);
       } else {
         g.fillStyle = 'rgba(214,220,224,.6)'; g.fillRect(w.l, w.t, W, H);
         g.fillStyle = 'rgba(255,255,255,.9)'; for (let k = 0; k < 14; k++) { const y = (t * 6 + k * 97) % H; g.fillRect(w.l + 2 + ((k * 11) % (W - 5)), w.t + y, 2.5, Math.min(34, H - y)); }
@@ -357,13 +365,16 @@ export class Renderer {
   private drawSwings(sim: Sim): void {
     const g = this.g;
     sim.level.swings.forEach((d, i) => {
-      const x = sim.swings[i]!.x / FP, y = sim.swings[i]!.y / FP;
+      const load = sim.swingLoad[i]!, x = sim.swings[i]!.x / FP + (load > SWING_HOLD - 60 ? Math.sin(this.t * 1.9) * 2 : 0), y = sim.swings[i]!.y / FP;
       g.strokeStyle = 'rgba(35,35,35,.18)'; g.lineWidth = 2; g.setLineDash([3, 9]); g.beginPath();
       for (let k = -10; k <= 10; k++) { const q = (d.reach * k) / 10, v = d.y + Math.sqrt(d.len * d.len - q * q) + 7; if (k > -10) g.lineTo(d.x + q, v); else g.moveTo(d.x + q, v); }
       g.stroke(); g.setLineDash([]);
-      g.strokeStyle = INK; g.lineWidth = 3; g.beginPath(); g.moveTo(x - d.w / 2 + 6, y); g.lineTo(d.x, d.y); g.lineTo(x + d.w / 2 - 6, y); g.stroke();
+      if (load < 0) { g.fillStyle = MID; g.beginPath(); g.arc(d.x, d.y, 9, 0, 7); g.fill(); return; }
+      g.strokeStyle = INK; g.lineWidth = d.frail ? 1.5 : 3; g.beginPath(); g.moveTo(x - d.w / 2 + 6, y); g.lineTo(d.x, d.y); g.lineTo(x + d.w / 2 - 6, y); g.stroke();
       g.fillStyle = INK; g.beginPath(); g.arc(d.x, d.y, 9, 0, 7); g.fill(); g.fillStyle = PALE; g.beginPath(); g.arc(d.x, d.y, 4, 0, 7); g.fill();
-      g.fillStyle = WHITE; g.strokeStyle = INK; g.beginPath(); g.roundRect(x - d.w / 2, y, d.w, 14, 6); g.fill(); g.stroke();
+      g.fillStyle = d.frail ? PALE : WHITE; g.strokeStyle = INK; g.lineWidth = 3; g.beginPath(); g.roundRect(x - d.w / 2, y, d.w, 14, 6); g.fill(); g.stroke();
+      // incrinature: quanto regge ancora
+      if (d.frail) { g.fillStyle = INK; g.fillRect(x - d.w / 2 + 5, y + 5, (d.w - 10) * (load / SWING_HOLD), 4); }
     });
   }
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { BAR, BPM, FRAG_ALL, FRAG_SCORE, OFFBEAT, CELL, ENERGY_MAX, FP, HZ, QUARTER, REST_TICKS, SIXTEENTH, TILE, px } from '../game/const.ts';
+import { BAR, BPM, FALLS_ON, SWING_GONE, SWING_HOLD, FRAG_ALL, FRAG_SCORE, OFFBEAT, CELL, ENERGY_MAX, FP, HZ, QUARTER, REST_TICKS, SIXTEENTH, TILE, px } from '../game/const.ts';
 import { LEVELS, palestra, respiro, canne, riflessi, swing, tacet, ouverture, ottantotto, fanfara, stringY, type Level } from '../game/level.ts';
 import { beatOffset, covered, dynamics, keyUp, swingAt, lidOpen, hornState, humOpen, pitchAt, Sim } from '../game/sim.ts';
 import { MONSTERS, NO_INPUT, noteForHold, REPLIES, NOTE_ORDER, tintOf, type CompanionKind, type Input, type Monster, type MonsterKind } from '../game/types.ts';
@@ -171,6 +171,10 @@ test('SR-090 stanza: si chiude, le note da sole non la colorano, ogni rumore ne 
 const withBand = (kinds: CompanionKind[], need: number): Sim => {
   const l = plain('cacofonia', 220); l.start = { pieces: [], companions: kinds }; const s = new Sim(l); s.monsters[0]!.need = need; s.monsters[0]!.hp = 3; run(s, 1); return s;
 };
+test('SR-095 entrando in una stanza senza toccare il ritornello si rinasce comunque dentro', () => {
+  const s = new Sim(ouverture()), a = s.level.arenas[0]!, p = s.players[0]!; s.monsters = []; p.x = px(a.area.l + 200); p.y = px(a.floor - 100); p.ground = 'aria'; run(s, 1);
+  assert.equal(s.arenas[0]!.phase, 'attiva'); assert.equal(s.checkpoint, a.cp);
+});
 test('SR-091 il gregario ripete la sua durata un tempo dopo, le altre no', () => {
   const s = withBand(['tamburino'], 9); run(s, 3, I({ note: true })); let at = 0; for (let k = 1; k < 60 && !at; k++) if (run(s, 1).includes('reply')) at = k; assert.ok(at >= 32 && at <= 37, String(at));
   const q = withBand(['tamburino'], 9); run(q, 25, I({ note: true })); assert.ok(!run(q, 80).includes('reply'));
@@ -314,11 +318,22 @@ test('SR-132 pozza: si nuota, e a pelo d’acqua il salto è pieno', () => {
   const y = p.y; for (let k = 0; k < 4; k++) { run(s, 1, I({ jump: true })); run(s, 14); } assert.ok(p.y < y - px(60));
   let out = false; for (let k = 0; k < 40 && !out; k++) { run(s, 1, I({ jump: true })); run(s, 9); out = p.y < px(w.t - 20); } assert.ok(out);
 });
-test('SR-133 cascata: ogni nota si allunga di un valore, una volta sola, la semibreve resta', () => {
-  for (const [hold, want] of [[4, 'semiminima'], [24, 'minima'], [52, 'semibreve'], [100, 'semibreve']] as const) {
-    const s = pond('cascata'), seen: string[] = []; run(s, hold, I({ note: true }));
-    for (let k = 0; k < 60; k++) { run(s, 1); for (const e of s.events) if (e.t === 'stretch') seen.push(e.kind); } assert.deepEqual(seen, [want]);
-  }
+test('SR-133 cascata: ogni nota si accorcia di un valore, la semicroma si spegne, a cascata ferma passa intera', () => {
+  const go = (hold: number, offset?: number): string[] => { const s = pond('cascata'), seen: string[] = []; if (offset !== undefined) s.level.waters[0]!.offset = offset; run(s, hold, I({ note: true })); for (let k = 0; k < 60; k++) { run(s, 1); for (const e of s.events) if (e.t === 'shrink') seen.push(e.kind); else if (e.t === 'douse') seen.push('spenta'); } return seen; };
+  assert.deepEqual([4, 24, 52, 100].map((h) => go(h)), [['spenta'], ['semicroma'], ['semiminima'], ['minima']]);
+  assert.deepEqual(go(4, FALLS_ON), []); assert.deepEqual(go(4, 0), ['spenta']);
+});
+test('SR-136 sott’acqua il fiato cala, finito fa male, a galla torna; i gregari non rispondono', () => {
+  const s = pond('pozza'), p = s.players[0]!; s.level.waters[0]!.t = 50 * TILE; s.setCompanion('tamburino', true); p.x = px(30 * TILE); run(s, 1);
+  assert.ok(!run(s, 4, I({ note: true })).includes('reply')); assert.ok(!run(s, 60).includes('reply'));
+  p.energy = 100; run(s, 50); assert.equal(p.energy, 50); assert.equal(p.health, 4); run(s, 60); assert.equal(p.health, 3);
+  s.level.waters.length = 0; run(s, 120); assert.equal(p.energy, ENERGY_MAX);
+});
+test('SR-137 pendolo fragile: cede a chi si ferma, poi torna', () => {
+  const l = plain(); l.swings = [{ x: 26 * TILE, y: 50 * TILE, len: 200, reach: 96, w: 96, phase: 64, frail: true }]; const s = new Sim(l), p = s.players[0]!; s.monsters = [];
+  p.y = s.swings[0]!.y - px(20); p.x = s.swings[0]!.x; p.ground = 'aria'; run(s, 20); assert.equal(p.ground, 'pendolo');
+  assert.ok(!run(s, SWING_HOLD - 40).includes('snap')); assert.ok(run(s, 40).includes('snap')); assert.notEqual(p.ground, 'pendolo'); assert.ok(s.swingLoad[0]! < 0);
+  run(s, SWING_GONE + 5); assert.equal(s.swingLoad[0], 0);
 });
 test('SR-134 pendolo: porta chi ci sta sopra, si ferma in pausa', () => {
   const l = plain(), d = { x: 26 * TILE, y: 50 * TILE, len: 256, reach: 96, w: 96, phase: 64 }; l.swings = [d]; const s = new Sim(l), p = s.players[0]!; s.monsters = [];

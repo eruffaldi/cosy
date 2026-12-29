@@ -1,4 +1,4 @@
-import { CELL, FP, TILE } from './const.ts';
+import { BAR, CELL, FP, TILE } from './const.ts';
 import type { CompanionKind, MonsterKind, NoteKind, Piece, Vec } from './types.ts';
 
 /** 0 vuoto, 1 pieno, 2 passerella (solida solo dall'alto) */
@@ -23,17 +23,17 @@ export interface ArenaDef {
 }
 /** Sigillo: porta che cede a due voci della stessa durata, cioè tu e il gregario giusto. */
 export interface SealDef { x: number; y: number; h: number; ask: NoteKind; cp: number }
-/** Pozza: ci si nuota, e tira giù le note che ci passano sopra. Cascata: allunga di un valore le note che la attraversano. */
-export interface WaterDef extends Rect { kind: 'pozza' | 'cascata' }
-/** Pendolo: pedana appesa a (x, y), dondola di `reach` px per lato in due battute. */
-export interface SwingDef { x: number; y: number; len: number; reach: number; w: number; phase: number }
+/** Pozza: ci si nuota, e tira giù le note che ci passano sopra. `flow` è la corrente in px/tick. Cascata: accorcia di un valore le note che la attraversano e spegne le brevi; con `offset` va a intermittenza. */
+export interface WaterDef extends Rect { kind: 'pozza' | 'cascata'; flow?: number; offset?: number }
+/** Pendolo: pedana appesa a (x, y), dondola di `reach` px per lato, `side` tick per lato (una battuta). `frail`: cede a chi si ferma. */
+export interface SwingDef { x: number; y: number; len: number; reach: number; w: number; phase: number; side?: number; frail?: boolean }
 /** Silenzio che sale fra due pareti, da `from` a `top`. */
 export interface ChaseDef { l: number; r: number; from: number; top: number; cp: number; escort: boolean }
 export interface Checkpoint { x: number; y: number; name: string }
 export interface Sign { x: number; y: number; text: string }
 export type Giant = 'timpano' | 'rullante' | 'tromba' | 'violoncello' | 'canne' | 'pianoforte' | 'flauto';
 /** percorso del bot, usato da test e demo */
-export type How = 'cammina' | 'salta' | 'ritmo' | 'plana' | 'soffio' | 'attendi' | 'foro' | 'zattera' | 'dondola';
+export type How = 'cammina' | 'salta' | 'ritmo' | 'plana' | 'soffio' | 'attendi' | 'foro' | 'zattera' | 'dondola' | 'nuota';
 export interface Way { x: number; y: number; how: How; cp: number }
 
 export interface Level {
@@ -135,13 +135,13 @@ class Pen {
   /** frammento e tappa del bot per andarlo a prendere */
   frag(dx: number, dy: number, how: How = 'salta'): this { this.l.frags.push(this.p(dx, dy)); return this.way(dx, dy, how); }
   /** pozza larga w e profonda d, che avanza alla riva opposta */
-  pool(w: number, d: number): this {
+  pool(w: number, d: number, flow = 0): this {
     this.fill(0, d, w - 1, DEPTH + 1).fill(-1, 0, -1, DEPTH + 1); const a = this.p(0, 0.5), b = this.p(w, d);
-    this.l.waters.push({ kind: 'pozza', l: a.x, t: a.y, r: b.x, b: b.y }); this.x += w; this.fill(0, 0, 0, DEPTH + 1); return this;
+    this.l.waters.push({ kind: 'pozza', l: a.x, t: a.y, r: b.x, b: b.y, flow }); this.x += w; this.fill(0, 0, 0, DEPTH + 1); return this;
   }
-  falls(dx: number, h = 14): this { const a = this.p(dx, -h), b = this.p(dx + 1.2, 0); this.l.waters.push({ kind: 'cascata', l: a.x, t: a.y, r: b.x, b: b.y }); return this; }
+  falls(dx: number, offset?: number, h = 14): this { const a = this.p(dx, -h), b = this.p(dx + 1.2, 0); this.l.waters.push({ kind: 'cascata', l: a.x, t: a.y, r: b.x, b: b.y, ...(offset === undefined ? {} : { offset }) }); return this; }
   /** pendolo con la pedana a `dy` quando è fermo al centro */
-  swing(dx: number, dy: number, phase = 0, len = 9, reach = 4): this { const a = this.p(dx, dy - len); this.l.swings.push({ x: a.x, y: a.y, len: len * T, reach: reach * T, w: 3 * T, phase }); return this; }
+  swing(dx: number, dy: number, phase = 0, len = 9, reach = 4, o: { w?: number; side?: number; frail?: boolean } = {}): this { const a = this.p(dx, dy - len); this.l.swings.push({ x: a.x, y: a.y, len: len * T, reach: reach * T, side: o.side ?? BAR, frail: !!o.frail, w: (o.w ?? 3) * T, phase }); return this; }
   /** coperchio che si apre per mezza battuta */
   foro(dx: number, dy: number, w: number, offset = 0, closed = 64): this { this.l.keys.push({ mode: 'foro', ...this.p(dx, dy), n: 1, w: w * T, h: 0.5 * T, travel: 0, offset, closed }); return this; }
   seal(dx: number, ask: NoteKind): this { this.l.seals.push({ ...this.p(dx, 0), h: 12 * T, ask, cp: this.l.checkpoints.length - 1 }); return this; }
@@ -327,44 +327,49 @@ export function canne(): Level {
   return p.done('Canne', 'Organo', { pieces: ['timpano', 'martelletto', 'mantice'], companions: ['trombone', 'violino', 'tamburino', 'flauto'] });
 }
 
-/** 6. Acqua: le pozze tirano giù le note, le cascate le allungano di un valore. */
+/** 6. Acqua: ostacola. Le cascate accorciano le note, le pozze tolgono fiato e gregari. */
 export function riflessi(): Level {
   const p = new Pen(60);
-  p.cp('Inizio', 2.5).giant('flauto', 7, -6, 2).sign(6.5, -4.6, 'Le note sopra la pozza vanno a fondo. Tu puoi nuotare').mon('crepitio', 7, 0, { min: 5, max: 9 }).ground(12)
-    .frag(6, 5, 'cammina').pool(12, 5).way(1.5)
-    .cp('La cascata', 3).sign(4.6, -5, 'La cascata allunga le note: una breve arriva media').falls(8).mon('fischio', 15, -3.4, { min: 11, max: 19, phase: 40 }).ledge(16, 18, -4).way(14).frag(17, -4).ground(22)
-    .cp('Attraverso', 3).sign(5, -5, 'Una lunga, dall’altra parte, è una semibreve').falls(8).mon('bianco', 14, 0, { min: 12, max: 18 }).rest(19).ground(22)
-    .giant('violoncello', 7, -5, 2.4).swing(7, -3, 0, 8, 3).frag(4, 6, 'cammina').pool(14, 6).way(1.5).fermata(4).ledge(3, 5, -4).ledge(7, 9, -8).way(4.6, -4, 'salta').frag(8, -8).ground(12)
-    .giant('flauto', 14, -5, 2.6).ledge(5, 8, -3).ledge(20, 23, -3).falls(14)
-    .arena('La grotta', { need: 7, waves: ['crepitio', 'fischio', 'ronzio', 'crepitio', 'larsen', 'fischio'], atOnce: 2 })
-    .cp('Le vasche', 3).sign(6, -4.8, 'Nuota: SALTO è una bracciata').mon('ronzio', 9, 0, { min: 7, max: 10 }).ground(12)
-    .pool(8, 4).ground(4).pool(8, 7).up(3).way(1.5, 0, 'salta').mon('larsen', 8, -0.7).ground(11)
-    .rest(4).sign(3.4, -5, 'Attraverso l’acqua, una breve vale una media').ledge(6, 8, -4).frag(7, -4).ground(10)
-    .giant('canne', 14, -5, 2.8).ledge(3, 6, -3).ledge(20, 23, -3).stand(4.5, -3).falls(10.5)
-    .arena('Riflessi', { need: 3, waves: ['crepitio'], atOnce: 1, boss: { voices: 2, hp: 3, asks: [['semiminima', 'semiminima']] } }).ground(9);
+  p.cp('Inizio', 2.5).giant('flauto', 7, -6, 2).sign(6.5, -4.6, 'Sott’acqua perdi fiato e i gregari non ti sentono').mon('crepitio', 7, 0, { min: 5, max: 9 }).ground(12)
+    .mon('fischio', 8, -4, { min: 2, max: 14, phase: 60 }).mon('crepitio', 8, 5, { min: 4, max: 10 }).frag(5, 5, 'cammina').pool(14, 5, -0.6).way(1.5)
+    .cp('La cascata', 3).sign(4.4, -5, 'La cascata accorcia le note e spegne le brevi').falls(8).mon('fischio', 14, -3.4, { min: 9, max: 19, phase: 40 }).mon('crepitio', 16, 0, { min: 13, max: 19 }).ledge(16, 18, -4).way(14).frag(17, -4).ground(22)
+    .cp('A intermittenza', 3).sign(4.4, -5, 'Dall’altra parte serve una semibreve intera: aspetta che smetta').falls(8, 0).mon('bianco', 16, 0, { min: 14, max: 18 }).rest(20).ground(22);
+  // passaggio sommerso: la roccia obbliga a scendere, la corrente spinge indietro
+  p.fill(6, -14, 9, 3).giant('violoncello', 7, -5, 2.4).mon('larsen', 13, 5.4, { phase: 20 }).way(3, 5, 'nuota').way(7.5, 6.4, 'nuota').frag(11.5, 7.6, 'nuota').way(14, 3, 'nuota').pool(17, 8, -0.7).way(1.5)
+    .cp('Riemersi', 3).fermata(4).ledge(4, 6, -4).ledge(8, 10, -8).way(5.4, -4, 'salta').frag(9, -8).mon('ronzio', 9, 0, { min: 6, max: 11 }).ground(13)
+    .giant('flauto', 14, -5, 2.6).ledge(5, 8, -3).ledge(20, 23, -3).falls(10, 0).falls(17, 128)
+    .arena('La grotta', { need: 9, waves: ['crepitio', 'fischio', 'larsen', 'crepitio', 'ronzio', 'fischio', 'larsen'], atOnce: 3 })
+    .cp('Le vasche', 3).ground(8)
+    .mon('fischio', 7, -4, { min: 0, max: 14, phase: 100 }).pool(8, 4, -0.6).way(1.5).ground(3)
+    .fill(4, -14, 6, 2).mon('crepitio', 8, 7, { min: 6, max: 10 }).way(2.5, 4, 'nuota').way(5.5, 5.4, 'nuota').way(9, 3, 'nuota').pool(12, 7, -0.6).up(3).way(1.5, 0, 'salta').mon('larsen', 8, -0.7).ground(11)
+    .rest(4).falls(5.5, 60).mon('fischio', 9, -4, { min: 6, max: 13, phase: 30 }).ledge(8, 10, -4).frag(9, -4).ground(13)
+    .giant('canne', 14, -5, 2.8).ledge(3, 6, -3).ledge(20, 23, -3).stand(4.5, -3).falls(10.5, 0).falls(17, 128)
+    .arena('Riflessi', { need: 4, waves: ['crepitio', 'fischio'], atOnce: 1, boss: { voices: 2, hp: 4, asks: [['semiminima', 'semiminima'], ['semiminima', 'semicroma']] } }).ground(9);
   return p.done('Riflessi', 'Acqua', { pieces: ['timpano', 'martelletto', 'mantice'], companions: ['trombone', 'violino', 'flauto', 'tamburino'] });
 }
 
-/** 7. Swing: si dondola, il tempo è lungo e corto, e conta il levare. */
+/** 7. Swing: si dondola, il tempo è lungo e corto, conta il levare, e i pendoli cedono a chi si ferma. */
 export function swing(): Level {
-  const p = new Pen(76);
+  const p = new Pen(76), frail = { w: 2.4, frail: true }, quick = { w: 2.6, side: 96 };
   p.cp('Inizio', 2.5).giant('violoncello', 10, -6, 2.4).sign(6.5, -4.6, 'Sali quando il pendolo arriva').mon('crepitio', 8, 0, { min: 6, max: 9 }).ground(11)
-    .swing(5, -0.5).swing(12, -0.5, 128).way(5, -0.5, 'dondola').way(12, -0.5, 'dondola').gap(17).way(1.5, 0, 'salta')
-    .cp('Lungo, corto', 3).giant('rullante', 8, -5, 1.8).sign(7, -5, 'Lungo, corto: qui il tempo dondola').mon('ronzio', 9, 0, { min: 6, max: 11 }).ledge(3, 5, -4).ledge(7, 9, -8).way(4.6, -4, 'salta').frag(8, -8).ground(14)
-    .keys('tempo', 6, 2, 3 * T);
+    .swing(5, -0.5).swing(12, -0.5, 128, 9, 4, frail).mon('fischio', 9, -5, { min: 3, max: 15, phase: 90 }).way(5, -0.5, 'dondola').way(12, -0.5, 'dondola').gap(17).way(1.5, 0, 'salta')
+    .cp('Lungo, corto', 3).giant('rullante', 8, -5, 1.8).sign(7, -5, 'Lungo, corto. Chi si ferma sul pendolo, cade').mon('ronzio', 9, 0, { min: 6, max: 11 }).ledge(3, 5, -4).ledge(7, 9, -8).way(4.6, -4, 'salta').frag(8, -8).ground(14)
+    .keys('tempo', 7, 2, 3 * T).mon('fischio', 7, -5, { min: 0, max: 14, phase: 20 });
+  for (let i = 0; i < 7; i++) p.way(i * 2 + 1, 0, 'ritmo');
+  p.gap(14).way(1.5, 0, 'salta').cp('In salita', 3).fermata(5).giant('violoncello', 14, -10, 2.8).sign(6, -4.8, 'Di pendolo in pendolo, sempre più su').ground(11)
+    .swing(5, -2, 0, 9, 4, frail).swing(12, -5, 128, 9, 4, frail).swing(19, -8, 0, 9, 4, frail).mon('fischio', 14, -10, { min: 8, max: 20, phase: 50 })
+    .way(5, -2, 'dondola').way(12, -5, 'dondola').way(19, -8, 'dondola').rail(8, -4).gap(24).up(10).way(1.5, 0, 'salta')
+    .cp('In levare', 3).sign(9.6, -5, 'Suona fra un battito e l’altro: il levare vale doppio').mon('larsen', 8, -0.7).mon('ronzio', 12, 0, { min: 10, max: 13, phase: 64 }).ledge(4, 6, -4).frag(5, -4).ground(16)
+    .giant('timpano', 14, -5, 2.6).ledge(5, 8, -3).ledge(20, 23, -3).swing(14, -4, 0, 8, 5, quick)
+    .arena('La sala', { need: 10, waves: ['crepitio', 'ronzio', 'fischio', 'larsen', 'crepitio', 'fischio', 'larsen'], atOnce: 3 }).frag(-6.5, -3)
+    .cp('Vuoto', 3).ground(8)
+    .swing(5, -0.5, 0, 9, 4, quick).mon('fischio', 9, -5, { min: 2, max: 16, phase: 70 }).way(5, -0.5, 'dondola').ledge(10, 14, 0).way(11, 0, 'salta').ledge(11, 12, -4).frag(12, -4).way(13.8)
+    .swing(20, -0.5, 60, 9, 4, quick).way(20, -0.5, 'dondola').gap(25).way(1.5, 0, 'salta')
+    .keys('tempo', 6, 2, 3 * T, { dx: 8 }).mon('fischio', 14, -5, { min: 8, max: 20 }).ground(8);
   for (let i = 0; i < 6; i++) p.way(i * 2 + 1, 0, 'ritmo');
-  p.gap(12).way(1.5, 0, 'salta').cp('In salita', 3).fermata(5).rest(8).giant('violoncello', 14, -10, 2.8).sign(6, -4.8, 'Di pendolo in pendolo, sempre più su').ground(11)
-    .swing(5, -2).swing(12, -5, 128).swing(19, -8).way(5, -2, 'dondola').way(12, -5, 'dondola').way(19, -8, 'dondola').rail(8, -4).gap(24).up(10).way(1.5, 0, 'salta')
-    .cp('In levare', 3).sign(9.6, -5, 'Suona fra un battito e l’altro: il levare vale doppio').mon('larsen', 9, -0.7).ledge(4, 6, -4).frag(5, -4).ground(14)
-    .giant('timpano', 14, -5, 2.6).ledge(5, 8, -3).ledge(20, 23, -3).swing(14, -4, 0, 8, 5)
-    .arena('La sala', { need: 8, waves: ['crepitio', 'ronzio', 'fischio', 'crepitio', 'larsen', 'fischio'], atOnce: 3 }).frag(-6.5, -3)
-    .cp('Vuoto', 3).mon('fischio', 9, -5, { min: 2, max: 16, phase: 70 }).ground(8)
-    .swing(5, -0.5).way(5, -0.5, 'dondola').ledge(10, 14, 0).way(11, 0, 'salta').ledge(11, 12, -4).frag(12, -4).way(13.8).swing(20, -0.5, 60).way(20, -0.5, 'dondola').gap(25).way(1.5, 0, 'salta')
-    .keys('tempo', 4, 2, 3 * T, { dx: 8 }).ground(8);
-  for (let i = 0; i < 4; i++) p.way(i * 2 + 1, 0, 'ritmo');
-  p.gap(8).way(1.5, 0, 'salta').rest(4).sign(3.8, -5, 'Una media e una breve, come lo swing').ledge(7, 9, -4).frag(8, -4).ground(11)
+  p.gap(12).way(1.5, 0, 'salta').rest(4).sign(3.8, -5, 'Guarda i colori: l’accordo cambia').ledge(7, 9, -4).frag(8, -4).ground(11)
     .giant('violoncello', 14, -5, 3).ledge(5, 8, -3).ledge(20, 23, -3).stand(6.5, -3)
-    .arena('Big band', { need: 4, waves: ['crepitio', 'fischio'], atOnce: 1, boss: { voices: 2, hp: 4, asks: [['semiminima', 'semicroma']] } }).ground(9);
+    .arena('Big band', { need: 5, waves: ['crepitio', 'fischio', 'crepitio'], atOnce: 2, boss: { voices: 2, hp: 5, asks: [['semiminima', 'semicroma'], ['semicroma', 'semicroma'], ['semiminima', 'semiminima']] } }).ground(9);
   const l = p.done('Swing', 'Contrabbasso', { pieces: ['timpano', 'martelletto', 'mantice'], companions: ['violino', 'trombone', 'flauto', 'tamburino'] });
   return { ...l, shuffle: true };
 }
@@ -420,9 +425,9 @@ export function palestra(): Level {
     .cp('Fori', 2.5).giant('flauto', 9, -5, 2.2).sign(3, -3.5, 'Chiusi reggono, aperti no').ground(5).foro(0.5, 0, 3, 0).foro(4.5, 0, 3, 64).foro(8.5, 0, 3, 0).foro(12.5, 0, 3, 64).gap(16)
     .cp('Sigilli', 3).sign(4, -3.5, 'Suona la nota mostrata: risponde il gregario giusto').seal(9, 'semicroma').seal(14, 'semiminima').seal(19, 'minima').seal(24, 'semibreve').ground(27)
     .cp('Silenzio che sale', 2).giant('canne', 7, -9, 2.4).sign(4.5, -3.5, 'Sul colore rallenta').chase(0, 14, 5, -13).tower(4).ground(8)
-    .cp('Pozza', 3).sign(4, -3.5, 'Suona sopra l’acqua, poi da dentro').ground(8).pool(12, 5).mon('crepitio', 4, 0, { min: 3, max: 6, again }).ground(8)
-    .cp('Cascata', 3).sign(4, -3.5, 'Ogni nota si allunga di un valore').falls(8).mon('bianco', 15, 0, { min: 13, max: 17, again }).ground(20)
-    .cp('Pendoli', 3).sign(4, -3.5, 'Sali quando arriva').ground(7).swing(5, -0.5).swing(12, -0.5, 128).gap(17).ground(8).piece('timpano', -900);
+    .cp('Pozza', 3).sign(4, -3.5, 'Con la testa sotto perdi fiato, e i gregari non ti sentono').ground(8).pool(12, 5, -0.6).mon('crepitio', 4, 0, { min: 3, max: 6, again }).ground(8)
+    .cp('Cascata', 3).sign(4, -3.5, 'L’acqua accorcia le note e spegne le brevi. Aspetta che smetta').falls(8, 0).mon('bianco', 15, 0, { min: 13, max: 17, again }).ground(20)
+    .cp('Pendoli', 3).sign(4, -3.5, 'Sali quando arriva').ground(7).swing(5, -0.5).swing(12, -0.5, 128, 9, 4, { w: 2.4, frail: true }).gap(17).ground(8).piece('timpano', -900);
   const l = p.done('Palestra', 'prove', { pieces: ['timpano', 'martelletto', 'mantice'], companions: ['flauto', 'trombone', 'violino', 'tamburino'] });
   return { ...l, exit: { x: -9999, y: -9999 }, gym: true };
 }

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.1 (2026-12-29)
+- L'acqua ostacola: le cascate accorciano le note di un valore e spengono le brevi, alcune a intermittenza. Con la testa sotto si perde fiato e i gregari non rispondono. Correnti contrarie, passaggi sommersi, rumori sul fondo.
+- Swing: pendoli stretti che cedono a chi si ferma, altri più veloci, fischi sui vuoti.
+- Riflessi e Swing: stanze più affollate e un accordo in più negli scontri finali, sempre con note brevi o medie.
+- Corretto: entrando in una stanza con un salto sopra il ritornello e morendo dentro, si rinasceva fuori dalla porta chiusa.
+
 ## 0.6.0 (2026-12-29)
 - Frammenti di spartito: cinque per schema, con una piccola deviazione. 500 punti l'uno, 3000 in più se li prendi tutti.
 - Schema nuovo, Riflessi: pozze in cui si nuota e che tirano giù le note, cascate che le allungano di un valore.

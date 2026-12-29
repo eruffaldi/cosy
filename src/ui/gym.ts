@@ -84,7 +84,9 @@ export class GymView {
       case 'kill': this.read.textContent = `${cap(e.kind)} intonato`; break;
       case 'drum': this.read.textContent = e.strong ? 'Rimbalzo a tempo' : 'Rimbalzo semplice'; break;
       case 'hurt': this.read.textContent = 'Colpito'; break;
-      case 'stretch': this.read.textContent = `La cascata la allunga: ${e.kind}`; break;
+      case 'shrink': this.read.textContent = `La cascata la accorcia: ${e.kind}`; break;
+      case 'douse': this.read.textContent = 'La cascata l’ha spenta'; break;
+      case 'snap': this.read.textContent = 'Il pendolo ha ceduto: non fermarti'; break;
       case 'arenaEnd': this.read.textContent = 'Stanza piena'; break;
       default: break;
     }

@@ -65,6 +65,7 @@ I test citati per ID sono in `src/tests/app.test.ts`. "Manuale" = da verificare 
 | SR-090 | Una stanza shall chiudersi, non trattenere il colore delle note, riempirsi di una quota per rumore intonato e aprirsi piena | UR-10 | game/sim.ts | Test |
 | SR-091 | Ogni gregario shall ripetere solo la propria durata, 32 tick dopo | UR-11 | game/sim.ts | Test |
 | SR-092 | La Cacofonia shall cedere solo a N voci diverse entro 60 tick (un secondo) | UR-11 | game/sim.ts | Test |
+| SR-095 | L'ingresso in una stanza shall valere come ritornello, anche senza toccarne il segno | UR-10 | game/sim.ts | Test |
 | SR-094 | Gli scontri finali shall chiedere solo due voci, e solo semicrome o semiminime | UR-11 | game/level.ts | Test |
 | SR-093 | Un gregario scordato shall tornare al tocco o da solo entro 600 tick | UR-11 | game/sim.ts | Test |
 | SR-100 | La palestra shall avere una postazione raggiungibile direttamente per ogni rumore e meccanica | UR-13 | game/level.ts, ui/gym.ts | Test |
@@ -83,9 +84,11 @@ I test citati per ID sono in `src/tests/app.test.ts`. "Manuale" = da verificare 
 | SR-130 | Ogni schema shall avere cinque frammenti di spartito: 500 punti l'uno, 3000 in più se completi; il bot li raccoglie tutti | UR-16 | game/level.ts, game/sim.ts | Test |
 | SR-131 | Una pozza shall tirare giù le note del giocatore che le passano sopra | UR-12 | game/sim.ts | Test |
 | SR-132 | In una pozza SALTO shall dare una bracciata, e un salto pieno a pelo d'acqua | UR-12 | game/sim.ts | Test |
-| SR-133 | Una cascata shall allungare di un valore, una volta sola, ogni nota che la attraversa | UR-12 | game/sim.ts | Test |
+| SR-133 | Una cascata che scorre shall accorciare di un valore, una volta sola, ogni nota di giocatori e gregari, e spegnere la semicroma; le intermittenti scorrono 150 tick su 256 | UR-12 | game/sim.ts | Test |
 | SR-134 | Un pendolo shall portare chi ci sta sopra e fermarsi in pausa | UR-12 | game/sim.ts | Test |
 | SR-135 | In Swing il bonus shall cadere in levare (tick 21 di 32) e i tasti pari stare su 76 tick su 128 | UR-12 | game/sim.ts | Test |
+| SR-136 | Con la testa sott'acqua la riserva shall calare di 1 a tick e i gregari non rispondere; a riserva finita si perde un quarto | UR-12 | game/sim.ts | Test |
+| SR-137 | Un pendolo fragile shall cedere dopo 160 tick di carico e tornare dopo 110 | UR-12 | game/sim.ts | Test |
 | SR-080 | L'audio shall seguire l'orologio di simulazione, mai guidarlo | UR-02 | audio/audio.ts | Ispezione |
 
 Scostamento dalla skill dei comandi: fino a 4 tasti per azione invece di 2, perché nel preset iniziale sono attivi insieme gli schemi per le due mani.
@@ -118,6 +121,7 @@ Scostamento dalla skill dei comandi: fino a 4 tasti per azione invece di 2, perc
 | presa | Schemi 4–6 rompono la scaletta impara, combina, stanza, pezzo, boss | Dopo due schemi era prevedibile |
 | presa | In Tacet l'orchestra suona al completo | È il finale: vale la pena sentirli tutti e quattro |
 | presa | Niente minime né semibrevi negli scontri finali | Con i rumori che arrivano non c'è il tempo di tenerle; restano per sigilli e Rumore bianco |
+| presa | L'acqua accorcia le note, non le allunga | Allungandole aiutava e basta |
 | presa | Riflessi e Swing stanno prima di Tacet | Tacet è il finale della storia |
 | proposta | Testo di About scritto da Claude | Da rivedere |
 | aperta | Musica composta dall'autore al posto di quella generata | |

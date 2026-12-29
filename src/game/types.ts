@@ -141,7 +141,9 @@ export type GameEvent =
   | { t: 'swap'; kind: CompanionKind }
   | { t: 'theft' }
   | { t: 'splash'; x: number; y: number }
-  | { t: 'stretch'; kind: NoteKind; x: number; y: number }
+  | { t: 'shrink'; kind: NoteKind; x: number; y: number }
+  | { t: 'douse'; x: number; y: number }
+  | { t: 'snap'; x: number; y: number }
   | { t: 'frag'; n: number; of: number; x: number; y: number }
   | { t: 'silence' }
   | { t: 'clear' } | { t: 'gameOver' };
