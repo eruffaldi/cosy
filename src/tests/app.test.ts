@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { BAR, BPM, FALLS_ON, SWING_GONE, SWING_HOLD, FRAG_ALL, FRAG_SCORE, OFFBEAT, CELL, ENERGY_MAX, FP, HZ, QUARTER, REST_TICKS, SIXTEENTH, TILE, px } from '../game/const.ts';
-import { LEVELS, palestra, respiro, canne, riflessi, swing, tacet, ouverture, ottantotto, fanfara, stringY, type Level } from '../game/level.ts';
+import { tileAt, LEVELS, palestra, respiro, canne, riflessi, swing, tacet, ouverture, ottantotto, fanfara, stringY, type Level } from '../game/level.ts';
+import { body, hazards, HUSH, keyX, litLevel, openFor, phases, roomX, type Form } from '../game/bosses.ts';
 import { beatOffset, covered, dynamics, keyUp, swingAt, lidOpen, hornState, humOpen, pitchAt, Sim } from '../game/sim.ts';
 import { MONSTERS, NO_INPUT, noteForHold, REPLIES, NOTE_ORDER, tintOf, type CompanionKind, type Input, type Monster, type MonsterKind } from '../game/types.ts';
 import { ACTIONS, bind, defaults, findConflict, FORBIDDEN, parseSettings, PRESETS, readKeys, type KeyMap, type PresetId } from '../input/bindings.ts';
@@ -193,6 +194,111 @@ test('SR-094 nessuno scontro finale chiede note lunghe', () => {
   const short = ['semicroma', 'semiminima'], bosses = LEVELS.flatMap((make) => make().arenas.flatMap((a) => (a.boss ? [a] : [])));
   assert.equal(bosses.length, LEVELS.length);
   for (const a of bosses) { assert.equal(a.boss!.voices, 2); assert.equal(a.need, a.boss!.hp); for (const ask of a.boss!.asks ?? []) assert.ok(ask.length === 2 && ask.every((k) => short.includes(k))); }
+});
+// ------------------------------------------------ mostri finali
+const FORMED: readonly [Form, () => Level][] = [['piano', ottantotto], ['ottoni', fanfara], ['flauto', respiro], ['organo', canne], ['riflesso', riflessi], ['metronomo', swing], ['tacet', tacet]];
+const duel = (make: () => Level, n: 1 | 2 = 1): { s: Sim; m: Monster; at: (dx: number, up?: number) => void } => {
+  const l = make(), i = l.arenas.findIndex((a) => a.boss), a = l.arenas[i]!, s = new Sim(l, n, a.cp);
+  const at = (dx: number, up = 0): void => { for (const p of s.players) Object.assign(p, { x: px(a.area.l + (dx - 1) * TILE - p.id * 14), y: px(a.floor - up), vx: 0, vy: 0, ground: 'aria', invuln: 9999 }); };
+  at(4); run(s, 1); const m = s.monsters.find((q) => q.arena === i && q.kind === 'cacofonia')!; s.arenas[i]!.wait = 1e9;
+  for (let k = 0; k < 200 && m.born > 0; k++) run(s, 1); return { s, m, at };
+};
+const sound = (s: Sim, m: Monster, voice: string, kind: string, o: object = {}): void => (s as unknown as { chord(m: Monster, h: object): void }).chord(m, { kind, pitch: 1, onBeat: false, noteId: 1, voice, from: 'gregario', ...o });
+const untilOpen = (s: Sim, m: Monster, each: () => void = () => {}): boolean => { for (let k = 0; k < 1500; k++) { if (openFor(s, m) > 70) return true; each(); run(s, 1); } return false; };
+const help = (s: Sim, m: Monster, at: (dx: number, up?: number) => void): void => {
+  // ciò che farebbe il giocatore per scoprirlo: pesta il tasto acceso, colora sotto Tacet
+  if (m.form === 'piano' && m.boss!.ph === 2) { const p = s.players[0]!; p.x = px(keyX(m.boss!, m.boss!.lit)); if (p.ground === 'aria') p.y = Math.min(p.y, px(m.boss!.arena.floor - 2)); }
+  if (m.form === 'tacet' && m.boss!.ph === 3) for (const d of [-40, 40]) s.colourDisc(m.x + px(d), m.y - px(20), 44, 1, 'semiminima');
+  void at;
+};
+test('SR-140 ogni titolo ha il suo mostro: la Cacofonia in Ouverture, sette forme dopo', () => {
+  assert.deepEqual(LEVELS.map((f) => f().arenas.find((a) => a.boss)!.boss!.form), [undefined, ...FORMED.map((q) => q[0])]);
+  assert.equal(canne().chases.some((c) => c.escort), true);
+});
+test('SR-141 il bot li batte tutti entrando nella stanza in momenti diversi', () => {
+  for (const [form, make] of FORMED) for (const wait of [0, 47, 131]) {
+    const l = make(), s = new Sim(l, 1, l.arenas.find((a) => a.boss)!.cp), b = new Bot(); (b as unknown as { gone: boolean }).gone = true; run(s, wait);
+    for (let k = 0; k < 60 * 150 && s.status === 'gioco'; k++) s.step([b.step(s)]); assert.equal(s.status, 'vinto', `${form} dopo ${wait}`);
+  }
+});
+test('SR-142 nessun colpo senza almeno mezzo secondo di avviso', () => {
+  for (const [form, make] of FORMED) for (const hits of [0, 2]) {
+    const { s, m, at } = duel(make); m.hp = m.full - hits; const told = new Map<string, number>(); let seen = 0;
+    for (let k = 0; k < 2400; k++) {
+      if (k % 90 === 0) at(5 + ((k / 90) * 5) % 12); run(s, 1);
+      const now = new Set<string>();
+      for (const z of hazards(m)) {
+        if (['asta', 'onda', 'coda'].includes(z.look)) continue; // l'asta si vede arrivare, coda e onda seguono la polvere e il tonfo
+        const key = `${z.look}${Math.round((z.r.l + z.r.r) / 2)},${Math.round(z.r.b)}`;
+        now.add(key);
+        if (!z.on) { if (!told.has(key)) told.set(key, k); } else { seen++; const t = told.get(key); assert.ok(t !== undefined && k - t >= (['martello', 'pezzo', 'colonna'].includes(z.look) ? 60 : 30), `${form} ${key} avviso ${t === undefined ? 'assente' : k - t}`); }
+      }
+      for (const key of told.keys()) if (!now.has(key)) told.delete(key);
+    }
+    if (!['riflesso', 'metronomo'].includes(form)) assert.ok(seen > 0, form);
+  }
+});
+test('SR-143 c’è sempre un posto sicuro a terra o su una mensola', () => {
+  for (const [form, make] of FORMED) for (const hits of [0, 2]) {
+    const { s, m, at } = duel(make); m.hp = m.full - hits; const l = s.level, b = m.boss!;
+    const spots: [number, number][] = []; for (let dx = 1.6; dx < 26.6; dx += 0.5) for (const up of [0, 3, 6]) { const tx = Math.floor((roomX(b, dx)) / TILE), ty = b.arena.floor / TILE - up; if (up === 0 || tileAt(l, tx, ty) === 2) spots.push([roomX(b, dx), b.arena.floor - up * TILE]); }
+    for (let k = 0; k < 1600; k++) {
+      if (k % 70 === 0) at(4 + ((k / 70) * 3) % 14); run(s, 1); const hz = hazards(m).filter((z) => z.on), r = body(m);
+      const free = spots.some(([x, y]) => (x + 12 < r.l || x - 12 > r.r || y < r.t) && !hz.some((z) => x + 9 > z.r.l && x - 9 < z.r.r && y - 2 > z.r.t && y - 36 < z.r.b)); assert.ok(free, `${form} tick ${k}`);
+    }
+  }
+});
+test('SR-144 chiuso non cede, aperto sì; e la durata sbagliata non toglie punti', () => {
+  for (const [form, make] of FORMED) {
+    const { s, m, at } = duel(make); while (openFor(s, m) > 0) run(s, 1); const hp = m.hp, ask = s.askOf(m)!;
+    if (m.boss!.ph === 0) { sound(s, m, 'g0', ask[0]!); sound(s, m, 'flauto', ask[1]!); assert.equal(m.hp, hp, `${form} da chiuso`); }
+    assert.ok(untilOpen(s, m, () => help(s, m, at)), form); m.voices = [];
+    sound(s, m, 'g0', 'semibreve'); sound(s, m, 'flauto', 'minima'); assert.equal(m.hp, hp, `${form} note sbagliate`);
+    const q = s.askOf(m)!; sound(s, m, 'g0', q[0]!, { from: 'gregario' }); sound(s, m, 'flauto', q[1]!); assert.equal(m.hp, hp - 1, `${form} aperto`); assert.equal(m.stun, 100);
+  }
+});
+test('SR-145 in due l’accordo riesce anche senza gregari, e chiede note che si possono suonare', () => {
+  for (const [form, make] of FORMED) {
+    const { s, m, at } = duel(make, 2); s.companions = [];
+    while (m.hp > 0) { assert.ok(untilOpen(s, m, () => help(s, m, at)), form); const q = s.askOf(m)!; sound(s, m, 'g0', q[0]!); sound(s, m, 'g1', q[1]!); run(s, 1); }
+    assert.equal(s.arenas.at(-1)!.phase, 'piena', form);
+  }
+  for (const [, make] of FORMED) for (const only of ['tamburino', 'flauto'] as const) { const { s, m } = duel(make); s.companions = s.companions.filter((c) => c.kind === only); if (!s.companions.length) continue; for (let h = 0; h < m.full; h++) { m.hp = m.full - h; assert.ok(s.askOf(m)!.includes(REPLIES[only])); } }
+});
+test('SR-146 un rumore piccolo per volta, sei secondi dopo l’ultimo; nessuno col Riflesso', () => {
+  for (const [form, make] of FORMED) {
+    const l = make(), i = l.arenas.findIndex((a) => a.boss), s = new Sim(l, 1, l.arenas[i]!.cp), p = s.players[0]!; p.x += px(40); run(s, 1); let gap = 0, seen = 0;
+    for (let k = 0; k < 1700; k++) {
+      p.invuln = 9999; run(s, 1); const small = s.monsters.filter((m) => m.arena === i && m.kind !== 'cacofonia'); assert.ok(small.length <= 1);
+      if (small[0]) { assert.ok(gap >= 355, `${form} ${gap}`); seen++; assert.ok(['crepitio', 'fischio'].includes(small[0].kind)); small[0].hp = 0; gap = 0; } else gap++;
+    }
+    assert.equal(seen > 1, form !== 'riflesso', form);
+  }
+});
+test('SR-147 Bombardone: prende fiato, tira il giocatore e curva le note', () => {
+  const { s, m, at } = duel(fanfara); while (m.boss!.ph !== 1) run(s, 1); at(8); const p = s.players[0]!; p.invuln = 60; run(s, 12); const x = p.x; run(s, 20); assert.ok(p.x - x > px(15) && p.x - x < px(30)); run(s, 20, I({ left: true })); assert.ok(p.x < x);
+});
+test('SR-148 Affanno: il foro con la polvere si apre e chi resta cade', () => {
+  const { s, m } = duel(respiro), p = s.players[0]!; run(s, 1); while (m.boss!.ph !== 0 || m.boss!.k > 4) run(s, 1); Object.assign(p, { x: m.x, y: px(m.boss!.arena.floor), vy: 0, invuln: 9999 }); const h = p.health; for (let k = 0; k < 200 && p.health === h; k++) run(s, 1); assert.equal(p.health, h - 1);
+});
+test('SR-149 Ripieno: conta l’altezza della nota', () => {
+  const { s, m } = duel(canne); assert.equal(litLevel(m), 1); assert.ok(untilOpen(s, m)); const y = (up: number): number => px(m.boss!.arena.floor - up);
+  sound(s, m, 'g0', 'semiminima', { from: 'giocatore', y: y(22) }); sound(s, m, 'tamburino', 'semicroma'); assert.equal(m.hp, 3); m.voices = []; sound(s, m, 'g0', 'semiminima', { from: 'giocatore', y: y(118) }); sound(s, m, 'tamburino', 'semicroma'); assert.equal(m.hp, 2);
+});
+test('SR-150 Riflesso: specchio in ritardo, nota nera dopo un battito, falso dal terzo accordo', () => {
+  const { s, m, at } = duel(riflessi), a = m.boss!.arena.area, c = (a.l + a.r) / 2, p = s.players[0]!; at(8); p.invuln = 60; run(s, 30); assert.ok(Math.abs(m.x / FP - (2 * c - p.x / FP)) < 2);
+  run(s, 4, I({ note: true })); let t = 0; for (; t < 80 && !s.shots.some((q) => q.from === 'mostro'); t++) run(s, 1); assert.ok(t >= 28 && t <= 40, String(t)); assert.equal(m.boss!.twins.length, 0);
+  m.hp = 2; p.invuln = 70; run(s, 70); const f = m.boss!.twins[0]!; assert.ok(f.fake); const x = f.x, y = m.x; run(s, 20, I({ right: true })); assert.ok(f.x > x && m.x < y);
+});
+test('SR-151 Metronomo: accelera, la cassa resta aperta uguale, in levare vale due, la massa regge', () => {
+  const { s, m } = duel(swing); assert.deepEqual([0, 1, 2, 3, 4].map((h) => { m.hp = 5 - h; return phases(m)[0]; }), [96, 80, 64, 48, 40]); m.hp = 5; assert.ok([0, 1, 2, 3, 4].every((h) => { m.hp = 5 - h; return phases(m)[1] === 96; })); m.hp = 5;
+  assert.ok(untilOpen(s, m)); sound(s, m, 'g0', 'semiminima'); sound(s, m, 'tamburino', 'semicroma', { onBeat: true }); assert.equal(m.hp, 3); assert.equal(s.arenas.at(-1)!.done, 2);
+  run(s, 110); const p = s.players[0]!, i = s.level.swings.findIndex((d) => d.arena !== undefined); while (m.boss!.ph !== 1) run(s, 1); Object.assign(p, { x: s.swings[i]!.x, y: s.swings[i]!.y - px(20), vy: 0, vx: 0, ground: 'aria', invuln: 0 }); const h = p.health; run(s, 20); assert.equal(p.ground, 'pendolo'); assert.equal(p.health, h);
+});
+test('SR-152 Tacet: sul grigio le note passano, sul colore no; dopo l’accordo un gregario tace', () => {
+  const { s, m } = duel(tacet); while (m.boss!.ph !== 3) run(s, 1); assert.equal(openFor(s, m), 0); s.colourDisc(m.x - px(40), m.y - px(20), 44, 1, 'semiminima'); s.colourDisc(m.x + px(40), m.y - px(20), 44, 1, 'semiminima'); assert.ok(openFor(s, m) > 0);
+  const q = s.askOf(m)!; sound(s, m, 'g0', q[0]!); sound(s, m, 'flauto', q[1]!); assert.equal(m.hp, 3); assert.equal(s.companions.find((c) => c.kind === 'tamburino')!.mute, HUSH); assert.deepEqual(s.askOf(m), ['semiminima', 'semiminima']);
+  while ((m.boss!.ph as number) !== 1 || m.stun > 0) run(s, 1); assert.equal(s.coloured(m), false);
 });
 test('SR-093 gregario scordato: si riprende toccandolo, o torna da solo', () => {
   for (const touch of [true, false]) {

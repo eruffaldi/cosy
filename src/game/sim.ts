@@ -1,3 +1,4 @@
+import { askNow, body, HUSH, hazards, heart, holeX, newBoss, openFor, soonOpen, startX, stepBoss, twinRect, weight } from './bosses.ts';
 import {
   ACCEL, BAR, BEAT_WINDOW, CELL, CHORD_WINDOW, COYOTE, DETUNED, DOUBLE_V, DRUM_GRACE, DUET_WINDOW, ECHO_WAIT, ENERGY_DRAIN, ENERGY_MAX,
   ENERGY_MIN, ENERGY_REGEN, FP, FRAG_ALL, FRAG_SCORE, GLIDE, GRAVITY, HAND, INVULN, JUMP_BUFFER, JUMP_CUT, JUMP_V, MAX_BAND, MAX_FALL, MAX_HEALTH, MAX_RESTS, OFFBEAT, BREATH, FALLS_ON, FALLS_PERIOD, SWING_GONE, SWING_HOLD,
@@ -74,12 +75,15 @@ const scaled = (r: Rect): Rect => ({ l: r.l * FP, t: r.t * FP, r: r.r * FP, b: r
 const inside = (r: Rect, x: number, y: number): boolean => x > r.l && x < r.r && y > r.t && y < r.b;
 const toward = (v: number, target: number, step: number): number => (v < target ? Math.min(target, v + step) : Math.max(target, v - step));
 
+/** pausa fra un rumore piccolo e l'altro negli scontri finali con una forma */
+const BOSS_WAIT = 360;
+
 export interface ArenaState {
   phase: 'attesa' | 'attiva' | 'piena'; done: number; next: number; wait: number;
   /** celle ancora mute e totale: la stanza è piena quando sono finite */
   cells: number[]; total: number;
 }
-interface Hit { kind: NoteKind; pitch: number; onBeat: boolean; noteId: number; voice: Voice }
+interface Hit { kind: NoteKind; pitch: number; onBeat: boolean; noteId: number; voice: Voice; y?: number; from?: Shot['from']; soaked?: boolean }
 
 export class Sim {
   readonly level: Level;
@@ -153,7 +157,7 @@ export class Sim {
         coyote: 0, jumpBuf: 0, fullJump: false, drumId: -1, drumGrace: 0, canDouble: false, hardLanding: 0,
         health: MAX_HEALTH, lives: START_LIVES, invuln: 0, respawn: 0, out: false,
         holding: false, hold: 0, pitch: 0, onBeat: false, bladeHits: [],
-        rests: 0, resting: 0, noteId: 0, restBuf: 0, energy: ENERGY_MAX, regenWait: 0,
+        rests: 0, resting: 0, noteId: 0, restBuf: 0, energy: ENERGY_MAX, regenWait: 0, pull: 0,
         prev: { ...NO_INPUT }, checkpoint: startCheckpoint,
       });
     }
@@ -167,7 +171,7 @@ export class Sim {
     const m: Monster = {
       id: this.nextId++, kind: d.kind, x: px(d.x), y: px(d.y), vx: 0, vy: 0, hp: MONSTERS[d.kind].hp, face: -1,
       phase: d.phase, minX: px(d.min), maxX: px(d.max), homeY: px(d.y), perch: d.perch ?? -1, arena, def, born,
-      falling: 0, hurt: 0, clang: 0, stun: 0, echoIn: 0, echoKind: 'semicroma', echoPitch: 0, echoNote: 0, voices: [], need: 0, asks: null, full: 0, escort: false,
+      falling: 0, hurt: 0, clang: 0, stun: 0, echoIn: 0, echoKind: 'semicroma', echoPitch: 0, echoNote: 0, voices: [], need: 0, asks: null, full: 0, escort: false, form: 'cacofonia', boss: null,
     };
     this.monsters.push(m);
     if (born > 0) this.events.push({ t: 'spawn', kind: d.kind, x: m.x, y: m.y });
@@ -179,7 +183,7 @@ export class Sim {
     this.bench = this.bench.filter((k) => k !== kind);
     // al completo: chi sta in coda va al leggio, il nuovo si mette davanti
     if (this.companions.length >= MAX_BAND && !this.level.gym && !this.level.tutti) this.bench.push(this.companions.pop()!.kind);
-    this.companions.unshift({ kind, x: p.x - px(30), y: p.y - px(30), face: 1, state: 'segue', t: 0, reply: 0, pitch: 0, onBeat: false, invuln: 60 });
+    this.companions.unshift({ kind, x: p.x - px(30), y: p.y - px(30), face: 1, state: 'segue', t: 0, reply: 0, pitch: 0, onBeat: false, invuln: 60, mute: 0 });
     this.events.push({ t: 'companion', kind, how: 'nuovo', x: p.x, y: p.y });
   }
 
@@ -215,7 +219,7 @@ export class Sim {
     this.tick++;
     const wasFrozen = this.frozen;
     this.stepKeys();
-    this.level.swings.forEach((d, i) => { const a = this.swings[i]!, b = swingAt(d, this.beat); this.swingBy[i] = { x: b.x - a.x, y: b.y - a.y }; this.swings[i] = b;
+    this.level.swings.forEach((d, i) => { const a = this.swings[i]!, b = d.arena === undefined ? swingAt(d, this.beat) : this.weightSpot(d.arena); this.swingBy[i] = { x: b.x - a.x, y: b.y - a.y }; this.swings[i] = b;
       const load = this.swingLoad[i]!, on = this.players.some((p) => p.ground === 'pendolo' && p.swingId === i && this.active(p));
       if (!d.frail || this.frozen) return;
       if (load < 0) this.swingLoad[i] = load + 1;
@@ -223,6 +227,7 @@ export class Sim {
       else if (load + 1 < SWING_HOLD) this.swingLoad[i] = load + 1;
       else { this.swingLoad[i] = -SWING_GONE; this.events.push({ t: 'snap', x: b.x, y: b.y }); for (const p of this.players) if (p.ground === 'pendolo' && p.swingId === i) { p.ground = 'aria'; p.vy = 0; } }
     });
+    if (!this.frozen) for (const m of this.monsters) if (m.boss?.form === 'ottoni' && m.boss.ph === 1 && m.stun === 0 && m.born === 0) this.inhale(m);
     this.players.forEach((p, i) => this.stepPlayer(p, inputs[i] ?? NO_INPUT));
     if (wasFrozen !== this.frozen) this.events.push({ t: this.frozen ? 'restStart' : 'restStop' });
     if (!this.frozen) {
@@ -253,12 +258,48 @@ export class Sim {
     const x0 = Math.max(0, Math.floor((cx - radius) / CELL)), x1 = Math.min(this.cw - 1, Math.floor((cx + radius) / CELL));
     const y0 = Math.max(0, Math.floor((cy - radius) / CELL)), y1 = Math.min(this.ch - 1, Math.floor((cy + radius) / CELL));
     // nelle stanze silenziose non ancora piene le note non lasciano colore
-    const mute = this.level.arenas.filter((_, i) => this.arenas[i]!.phase !== 'piena').map((a) => a.area);
+    const mute = this.level.arenas.filter((a, i) => this.arenas[i]!.phase !== 'piena' && a.boss?.form !== 'tacet').map((a) => a.area);
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
       const px0 = x * CELL + CELL / 2, py0 = y * CELL + CELL / 2, dx = px0 - cx, dy = py0 - cy;
       if (dx * dx + dy * dy > radius * radius || mute.some((r) => inside(r, px0, py0))) continue;
       this.paintCell(y * this.cw + x, tint);
     }
+  }
+  /** Tacet: il colore sotto e attorno a lui sparisce */
+  erase(x: number, radius: number): void {
+    const a = this.level.arenas.find((q, i) => q.boss?.form === 'tacet' && this.arenas[i]!.phase === 'attiva')?.area;
+    if (!a) return;
+    const x0 = Math.floor(Math.max(a.l, x - radius) / CELL), x1 = Math.ceil(Math.min(a.r, x + radius) / CELL);
+    for (let y = Math.floor(a.t / CELL); y < a.b / CELL; y++) for (let k = x0; k < x1; k++) this.paint[y * this.cw + k] = 0;
+  }
+  /** almeno metà del suolo sotto Tacet, largo quattro passi, è colorata */
+  coloured(m: Monster): boolean {
+    const y = Math.floor((m.y / FP - 1) / CELL), x0 = Math.floor((m.x / FP - 64) / CELL); let on = 0;
+    for (let k = 0; k < 8; k++) if (this.paint[y * this.cw + x0 + k]) on++;
+    return on >= 4;
+  }
+  /** tick prima che la cascata della stanza riparta, 0 se scorre */
+  fallsStop(): number {
+    const a = this.level.arenas.find((q) => q.boss?.form === 'riflesso')?.area, w = a && this.level.waters.find((q) => q.kind === 'cascata' && q.l > a.l && q.r < a.r);
+    if (!w) return 0;
+    const k = (this.beat + (w.offset ?? 0)) % FALLS_PERIOD;
+    return k < FALLS_ON ? 0 : FALLS_PERIOD - k;
+  }
+  /** nota nera: lenta, ad altezza di mano, si salta o si taglia. L'acqua non la ferma */
+  blackNote(x: number, y: number, dir: number): void {
+    this.shots.push({ id: this.nextId++, from: 'mostro', voice: 'g0', noteId: 0, x: px(x), y: px(y), vx: dir * px(4), vy: 0, kind: 'semicroma', pitch: 0, life: 200, onBeat: false, hits: [] });
+    this.events.push({ t: 'echo', pitch: 0 });
+  }
+  private weightSpot(arena: number): Vec {
+    const m = this.monsters.find((q) => q.arena === arena && q.boss?.form === 'metronomo' && q.hp > 0 && q.born === 0);
+    if (!m) return { x: px(-999), y: px(-999) };
+    const w = weight(m); return { x: Math.round(w.x * FP), y: Math.round((w.y - 20) * FP) };
+  }
+  /** il Bombardone prende fiato: tira i giocatori piano e curva le note verso la campana */
+  private inhale(m: Monster): void {
+    for (const p of this.players) if (this.active(p)) p.pull = Math.sign(m.x - p.x);
+    const c = heart(m);
+    for (const s of this.shots) if (s.from !== 'mostro' && Math.abs(px(c.x) - s.x) < px(TILE * 9)) { s.vy = Math.trunc(s.vy * 0.8 + (px(c.y) - s.y) * 0.02); s.life = Math.max(s.life, 8); }
   }
   private paintCell(i: number, tint: number): void {
     // conta la prima volta: il silenzio cancella il colore, non il merito
@@ -278,6 +319,8 @@ export class Sim {
       }
       if (s.phase !== 'attiva') return;
       const mine = this.monsters.filter((m) => m.arena === i && m.kind !== 'cacofonia' && m.hp > 0).length;
+      const form = a.boss?.form;
+      if (form && mine > 0) return;
       if (s.wait > 0) s.wait--;
       else if (mine < a.atOnce && (!a.boss || this.tick % 4 === 0)) {
         const kind = a.waves[s.next % a.waves.length]!;
@@ -289,7 +332,7 @@ export class Sim {
           kind, x: at.x, y: kind === 'fischio' ? floor - 140 : kind === 'larsen' ? floor - 22 : floor,
           min: a.area.l + 40, max: a.area.r - 40, phase: (s.next * 37) % 128,
         }, -1, i, SPAWN_TICKS);
-        s.next++; s.wait = a.boss ? 260 : 50;
+        s.next++; s.wait = form ? BOSS_WAIT : a.boss ? 260 : 50;
       }
     });
   }
@@ -297,7 +340,7 @@ export class Sim {
   private startArena(a: ArenaDef, s: ArenaState, id: number, who: Player): void {
     // chi entra saltando sopra il ritornello rinascerebbe fuori dalla porta chiusa
     if (!this.level.gym) for (const q of this.players) q.checkpoint = Math.max(q.checkpoint, a.cp);
-    s.phase = 'attiva'; s.wait = 40;
+    s.phase = 'attiva'; s.wait = a.boss?.form ? BOSS_WAIT : 40;
     const r = a.area;
     for (let y = Math.floor(r.t / CELL); y < r.b / CELL; y++) for (let x = Math.floor(r.l / CELL); x < r.r / CELL; x++) {
       const i = y * this.cw + x;
@@ -310,11 +353,12 @@ export class Sim {
     for (const p of this.players) if (this.active(p) && !inside(R, p.x, p.y - 1)) Object.assign(p, { x: who.x, y: who.y, vx: 0, vy: 0, ground: who.ground, invuln: 40 });
     if (a.boss) {
       // non arriva mai a chiudere il giocatore contro la porta
-      const m = this.addMonster({ kind: 'cacofonia', x: a.area.r - 170, y: a.floor, min: a.area.l + 400, max: a.area.r - 80, phase: 0 }, -1, id, SPAWN_TICKS * 2);
+      const m = this.addMonster({ kind: 'cacofonia', x: startX(a.boss.form ?? 'cacofonia', a), y: a.floor, min: a.area.l + 400, max: a.area.r - 80, phase: 0 }, -1, id, SPAWN_TICKS * 2);
       // gli accordi riusciti durante la salita valgono già qui
       const early = Math.min(this.escortHits, a.boss.hp - 1);
       this.monsters.forEach((q) => { if (q.escort) q.hp = 0; });
       m.hp = a.boss.hp - early; m.full = a.boss.hp; m.need = a.boss.voices; m.asks = a.boss.asks ?? null;
+      const form = a.boss.form ?? 'cacofonia'; m.form = form; if (form !== 'cacofonia') m.boss = newBoss(form, a);
       for (let k = 0; k < early; k++) this.fillArena(id, m.x, m.y, 18);
     }
     this.events.push({ t: 'arenaStart', id, boss: !!a.boss });
@@ -353,7 +397,7 @@ export class Sim {
         s.state = 'sale'; this.events.push({ t: 'silence' });
         if (c.escort) {
           const m = this.addMonster({ kind: 'cacofonia', x: (c.l + c.r) / 2, y: lead.y / FP - 120, min: c.l + 70, max: c.r - 70, phase: 0 }, -1, -1, SPAWN_TICKS * 2);
-          m.escort = true; m.hp = 99; m.need = 2;
+          m.escort = true; m.hp = 99; m.need = 2; m.form = 'organo';
         }
         return;
       }
@@ -403,14 +447,24 @@ export class Sim {
   }
 
   /** un foro aperto non regge e non blocca */
-  solidKey(g: number): boolean { const d = this.level.keys[g]!; return d.mode !== 'foro' || !lidOpen(d, this.beat); }
+  solidKey(g: number): boolean {
+    const d = this.level.keys[g]!;
+    if (d.mode === 'tana') return !this.lairOpen(d.arena!, d.x + d.w / 2);
+    return d.mode !== 'foro' || !lidOpen(d, this.beat);
+  }
+  /** il coperchio da cui è uscito l'Affanno, testa o coda */
+  lairOpen(arena: number, x: number): boolean {
+    const b = this.monsters.find((m) => m.arena === arena && m.boss?.form === 'flauto' && m.hp > 0 && m.stun === 0 && m.born === 0)?.boss;
+    return !!b && b.ph > 0 && [b.hole, b.tail].some((h) => h >= 0 && Math.abs(holeX(b, h) - x) < 4);
+  }
 
   private stepKeys(): void {
     this.level.keys.forEach((d, g) => {
-      if (d.mode === 'foro') return;
+      if (d.mode === 'foro' || d.mode === 'tana') return;
       const off = this.keyOff[g]!, down = this.keyDown[g]!;
       for (let k = 0; k < d.n; k++) {
         if (d.mode === 'tempo') off[k] = toward(off[k]!, keyUp(this.level, this.beat, k) ? 0 : px(d.travel), px(5));
+        else if (d.mode === 'bocca') off[k] = toward(off[k]!, down.includes(k) && this.monsters.some((m) => m.arena === d.arena && m.boss?.lit === k && m.boss.ph >= 2) ? px(d.travel) : 0, px(2));
         else if (d.mode === 'altalena') // rilasciati tornano lenti: chi salta trova ancora alto il tasto vicino
           off[k] = toward(off[k]!, down.length === 0 ? 0 : px(down.includes(k) ? d.travel : -d.travel), down.length === 0 ? px(0.4) : px(1.5));
         else if (d.mode === 'zattera') {
@@ -585,7 +639,7 @@ export class Sim {
       kind, pitch: p.pitch, life: n.life, onBeat: p.onBeat, hits: [],
     });
     this.events.push({ t: 'noteStop', player: p.id, kind, pitch: p.pitch, cancelled: false });
-    if (!this.submerged(p)) for (const c of this.companions) if (c.state === 'segue' && c.reply === 0 && REPLIES[c.kind] === kind) { c.reply = REPLY; c.pitch = p.pitch + 2; c.onBeat = p.onBeat; }
+    if (!this.submerged(p)) for (const c of this.companions) if (c.state === 'segue' && c.mute === 0 && c.reply === 0 && REPLIES[c.kind] === kind) { c.reply = REPLY; c.pitch = p.pitch + 2; c.onBeat = p.onBeat; }
   }
 
   bladeRect(p: Player): Rect {
@@ -598,7 +652,7 @@ export class Sim {
     const r = this.bladeRect(p);
     for (const m of this.monsters) {
       if (m.hp <= 0 || m.born > 0 || p.bladeHits.includes(m.id) || !overlap(r, this.monsterRect(m))) continue;
-      if (this.strike(m, { kind, pitch: p.pitch, onBeat: p.onBeat, noteId: p.noteId, voice: p.id === 0 ? 'g0' : 'g1' })) p.bladeHits.push(m.id);
+      if (this.strike(m, { kind, pitch: p.pitch, onBeat: p.onBeat, noteId: p.noteId, voice: p.id === 0 ? 'g0' : 'g1', y: p.y - px(HAND) })) p.bladeHits.push(m.id);
     }
     for (const s of this.shots) if (s.from === 'mostro' && s.life > 0 && overlap(r, this.shotRect(s))) {
       s.life = 0; this.colourDisc(s.x, s.y, 40, p.pitch, kind); this.score += 50;
@@ -642,7 +696,7 @@ export class Sim {
   private moveX(p: Player): void {
     const fromX = p.x;
     const pool = p.wet ? this.level.waters.find((w) => w.kind === 'pozza' && inside(scaled(w), p.x, p.y - px(18))) : undefined;
-    p.x = Math.max(HALF_W, p.x + p.vx + (pool && !this.frozen ? px(pool.flow ?? 0) : 0));
+    p.x = Math.max(HALF_W, p.x + p.vx + (pool && !this.frozen ? px(pool.flow ?? 0) : 0) + px(p.pull)); p.pull = 0;
     if (p.ground === 'pendolo') {
       const by = this.swingBy[p.swingId]!, s = this.swings[p.swingId]!; p.x += by.x;
       if (Math.abs(p.x - s.x) < px(this.level.swings[p.swingId]!.w / 2) + HALF_W) p.y = s.y; else { p.ground = 'aria'; p.vy = 0; }
@@ -736,7 +790,7 @@ export class Sim {
     p.y = to; p.ground = 'aria';
   }
 
-  private hurt(p: Player, fromX: number, fall = false): void {
+  hurt(p: Player, fromX: number, fall = false): void {
     if (!fall && p.invuln > 0) return;
     if (p.holding) this.events.push({ t: 'noteStop', player: p.id, kind: noteForHold(p.hold), pitch: p.pitch, cancelled: true });
     p.holding = false; p.resting = 0;
@@ -779,6 +833,7 @@ export class Sim {
   // ---------------------------------------------------------------- mostri
 
   monsterRect(m: Monster): Rect {
+    if (m.form !== 'cacofonia') return scaled(body(m));
     const s = MONSTERS[m.kind];
     return { l: m.x - px(s.w / 2), r: m.x + px(s.w / 2), t: m.y - px(s.h), b: m.y };
   }
@@ -797,6 +852,7 @@ export class Sim {
     if (!head || head.x !== hx || head.y !== hy) { this.trail.unshift({ x: hx, y: hy }); if (this.trail.length > 64) this.trail.pop(); }
     this.companions.forEach((c, i) => {
       if (c.invuln > 0) c.invuln--;
+      if (c.mute > 0) c.mute--;
       if (c.state === 'scordato') {
         const back = this.players.some((p) => this.active(p) && Math.abs(p.x - c.x) < px(30) && Math.abs(p.y - px(20) - c.y) < px(46));
         if (back || --c.t <= 0) { c.state = 'segue'; c.invuln = 90; this.events.push({ t: 'companion', kind: c.kind, how: 'intonato', x: c.x, y: c.y }); }
@@ -821,7 +877,7 @@ export class Sim {
     // guardando un sigillo che chiede questa durata, si risponde a quello
     const seal = this.level.seals.find((d, i) => !this.seals[i]!.open && d.ask === kind && (px(d.x + 16) - c.x) * c.face > 0 && Math.abs(px(d.x + 16) - c.x) + Math.abs(px(d.y - 30) - c.y) < px(460));
     if (seal) { dx = px(seal.x + 16) - c.x; dy = px(seal.y - 30) - c.y; }
-    else if (best) { dx = best.x - c.x; dy = best.y - px(MONSTERS[best.kind].h / 2) - c.y; }
+    else if (best) { dx = best.x - c.x; dy = (best.form === 'cacofonia' ? best.y - px(MONSTERS[best.kind].h / 2) : px(heart(best).y)) - c.y; }
     const len = Math.max(1, Math.sqrt(dx * dx + dy * dy));
     this.shots.push({
       id: this.nextId++, from: 'gregario', voice: c.kind, noteId: this.nextId++, x: c.x, y: c.y,
@@ -885,6 +941,7 @@ export class Sim {
         break;
       }
       case 'cacofonia': {
+        if (m.boss) { stepBoss(this, m); break; }
         if (m.stun > 0) { m.stun--; break; }
         const p = this.nearest(m.x, m.y), k = (this.beat + m.phase) % 224;
         if (!p) break;
@@ -981,19 +1038,21 @@ export class Sim {
   }
 
   /** durate richieste in questo momento */
-  askOf(m: Monster): NoteKind[] | null { return m.asks ? m.asks[(m.full - m.hp) % m.asks.length]! : null; }
+  askOf(m: Monster): NoteKind[] | null { return askNow(this, m); }
 
   /** La Cacofonia cede solo a più voci diverse entro una finestra breve. */
   private chord(m: Monster, h: Hit): void {
     if (m.stun > 0) return;
-    const y = m.y - px(75), ask = this.askOf(m);
+    // l'accordo passa solo quando il mostro è scoperto
+    if (m.boss && !this.bare(m, h)) { if (m.clang === 0 && m.form !== 'tacet') { m.clang = 20; this.events.push({ t: 'clang', x: m.x, y: px(heart(m).y) }); } return; }
+    const y = px(heart(m).y), ask = this.askOf(m);
     if (ask && !ask.includes(h.kind)) { if (m.clang === 0) { m.clang = 20; this.events.push({ t: 'clang', x: m.x, y }); } return; }
     m.voices = m.voices.filter((q) => q.v !== h.voice && this.tick - q.t <= (ask ? DUET_WINDOW : CHORD_WINDOW));
     m.voices.push({ v: h.voice, t: this.tick, k: h.kind });
     const need = this.level.gym ? 2 : ask ? ask.length : m.need;
     m.need = need;
     const got = ask ? covered(m.voices, ask) : m.voices.length;
-    if (got < need) { this.events.push({ t: 'voice', x: m.x, y, n: got, of: need }); return; }
+    if (got < need || (m.boss && openFor(this, m) === 0)) { this.events.push({ t: 'voice', x: m.x, y, n: got, of: need }); return; }
     if (m.escort) {
       // stordita: il silenzio arretra, e nello scontro in cima avrà un accordo in meno
       m.voices = []; m.stun = 200; m.hurt = 16; this.escortHits++; this.score += 1000;
@@ -1001,9 +1060,24 @@ export class Sim {
       this.events.push({ t: 'chord', x: m.x, y, pitch: h.pitch });
       return;
     }
-    m.voices = []; m.hp--; m.stun = 100; m.hurt = 16; this.score += 1000;
+    // Metronomo: un accordo in levare vale due
+    const pts = Math.min(m.hp, m.form === 'metronomo' && h.onBeat ? 2 : 1);
+    m.voices = []; m.hp -= pts; m.stun = 100; m.hurt = 16; this.score += 1000 * pts;
+    if (m.form === 'tacet') this.hush(m);
+    for (let i = 1; i < pts; i++) this.fillArena(m.arena, m.x, y, tintOf(h.pitch, h.kind));
     this.events.push({ t: 'chord', x: m.x, y, pitch: h.pitch });
     if (m.hp <= 0) this.kill(m, h); else this.fillArena(m.arena, m.x, y, tintOf(h.pitch, h.kind));
+  }
+
+  private bare(m: Monster, h: Hit): boolean {
+    if (h.soaked || (openFor(this, m) === 0 && !soonOpen(m))) return false;
+    // Ripieno: dalla stessa altezza della canna accesa
+    return m.form !== 'organo' || h.y === undefined || h.from === 'gregario' || Math.abs(h.y / FP - heart(m).y) < 46;
+  }
+  /** dopo ogni accordo Tacet zittisce tamburino o flauto; all'ultimo rientrano tutti */
+  private hush(m: Monster): void {
+    const n = m.full - m.hp, who: CompanionKind | null = n === 1 ? 'tamburino' : n === 2 ? 'flauto' : null;
+    for (const c of this.companions) { c.mute = c.kind === who ? HUSH : 0; if (c.mute) { c.reply = 0; this.events.push({ t: 'hush', kind: c.kind }); } }
   }
 
   private kill(m: Monster, h: Pick<Hit, 'kind' | 'pitch' | 'onBeat'>): void {
@@ -1068,7 +1142,12 @@ export class Sim {
       this.colourDisc(s.x, s.y, radius, s.pitch, s.kind);
       const r = this.shotRect(s);
       for (const m of this.monsters) {
-        if (m.hp <= 0 || m.born > 0 || s.hits.includes(m.id) || !overlap(r, this.monsterRect(m))) continue;
+        // la copia falsa si dissolve, quella dell'altro giocatore vale come il Riflesso
+        const twin = m.boss?.twins.find((t) => t.gone === 0 && m.born === 0 && overlap(r, scaled(twinRect(t))));
+        if (twin?.fake) { twin.gone = BAR; s.life = 0; this.events.push({ t: 'splash', x: px(twin.x), y: px(twin.y - 26) }); break; }
+        if (m.hp <= 0 || m.born > 0 || s.hits.includes(m.id) || (!twin && !overlap(r, this.monsterRect(m)))) continue;
+        // Tacet sul grigio è un vuoto: le note lo attraversano e colorano il suolo sotto
+        if (m.boss?.form === 'tacet' && (openFor(this, m) === 0 || m.stun > 0)) continue;
         s.hits.push(m.id);
         this.strike(m, s);
         if (n.power < 4) { s.life = 0; break; }
@@ -1093,7 +1172,7 @@ export class Sim {
       if (!this.active(p)) continue;
       const r = this.playerRect(p);
       if (!this.frozen) {
-        for (const m of this.monsters) if (m.hp > 0 && m.falling === 0 && m.born === 0 && !m.escort) {
+        for (const m of this.monsters) if (m.hp > 0 && m.falling === 0 && m.born === 0 && !m.escort && !(m.boss && m.stun > 0)) {
           const b = this.monsterRect(m);
           if (!overlap(r, { l: b.l + px(5), r: b.r - px(5), t: b.t + px(4), b: b.b })) continue;
           // martelletto: dall'alto si rimbalza
@@ -1101,6 +1180,10 @@ export class Sim {
             p.y = b.t; p.vy = DOUBLE_V; p.fullJump = true; p.canDouble = this.pieces.timpano; p.drumId = -1; m.clang = 14;
             this.events.push({ t: 'stomp' });
           } else this.hurt(p, m.x);
+        }
+        for (const m of this.monsters) if (m.boss) {
+          for (const z of hazards(m)) if (z.on && !(z.look === 'asta' && p.ground === 'pendolo') && overlap(r, scaled(z.r))) this.hurt(p, m.x);
+          if (m.stun === 0) for (const t of m.boss.twins) if (t.gone === 0 && overlap(r, scaled(twinRect(t)))) this.hurt(p, px(t.x));
         }
         for (const h of this.level.horns) if (h.dir !== 'su' && hornState(h, this.beat) === 'soffia') {
           const b = hornRect(h);
@@ -1155,7 +1238,7 @@ export class Sim {
   private companionContacts(): void {
     if (this.frozen) return;
     for (const c of this.companions) for (const m of this.monsters) {
-      if (m.hp > 0 && m.born === 0 && m.falling === 0 && !m.escort && overlap(this.companionRect(c), this.monsterRect(m))) this.detune(c);
+      if (m.hp > 0 && m.born === 0 && m.falling === 0 && !m.escort && m.form !== 'riflesso' && overlap(this.companionRect(c), this.monsterRect(m))) this.detune(c);
     }
   }
 
@@ -1165,7 +1248,7 @@ export class Sim {
     const mix = (n: number): void => { h = Math.imul(h ^ (n | 0), 16777619); };
     mix(this.tick); mix(this.beat); mix(this.score);
     for (const p of this.players) [p.x, p.y, p.vx, p.vy, p.energy, p.health].forEach(mix);
-    for (const m of this.monsters) [m.x, m.y, m.hp].forEach(mix);
+    for (const m of this.monsters) { [m.x, m.y, m.hp].forEach(mix); if (m.boss) [m.boss.ph, m.boss.k, m.boss.lit, m.boss.hole, ...m.boss.marks].forEach(mix); }
     for (const c of this.companions) [c.x, c.y, c.t, c.reply].forEach(mix);
     for (const k of this.keyOff) k.forEach(mix);
     for (const c of this.chases) mix(c.y);

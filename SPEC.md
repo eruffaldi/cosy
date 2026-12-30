@@ -17,6 +17,7 @@ I test citati per ID sono in `src/tests/app.test.ts`. "Manuale" = da verificare 
 - **UR-10** Zone di silenzio shall richiedere di essere riempite di colore per proseguire.
 - **UR-11** Il giocatore shall raccogliere gregari che formano un'orchestra, necessaria contro i rumori più difficili.
 - **UR-12** Gli schemi shall formare temi, con ogni elemento ripresentato in combinazione.
+- **UR-17** Ogni schema dal secondo shall finire con un mostro suo, nella forma e nel modo di batterlo.
 - **UR-16** Chi devia dalla strada shall trovare oggetti che danno punti in più, mai necessari.
 - **UR-08** Lo scorrimento shall poter seguire una direzione arbitraria.
 
@@ -89,6 +90,19 @@ I test citati per ID sono in `src/tests/app.test.ts`. "Manuale" = da verificare 
 | SR-135 | In Swing il bonus shall cadere in levare (tick 21 di 32) e i tasti pari stare su 76 tick su 128 | UR-12 | game/sim.ts | Test |
 | SR-136 | Con la testa sott'acqua la riserva shall calare di 1 a tick e i gregari non rispondere; a riserva finita si perde un quarto | UR-12 | game/sim.ts | Test |
 | SR-137 | Un pendolo fragile shall cedere dopo 160 tick di carico e tornare dopo 110 | UR-12 | game/sim.ts | Test |
+| SR-140 | Ouverture shall finire con la Cacofonia, gli altri sette schemi con un mostro della forma del proprio strumento | UR-17 | game/bosses.ts, game/sim.ts | Test |
+| SR-141 | Il bot shall battere ogni mostro partendo dalla stanza, in momenti diversi | UR-17 | game/bosses.ts, game/sim.ts | Test |
+| SR-142 | Ogni attacco shall annunciarsi almeno 30 tick prima, nello stesso punto, 60 per martelli, pezzi e colonne, dentro la parte di stanza visibile sul telefono (asta, onda e coda: movimento visibile o tonfo) | UR-17 | game/bosses.ts, game/sim.ts | Test |
+| SR-143 | In ogni tick shall esistere un posto senza pericolo a terra o su una mensola | UR-17 | game/bosses.ts, game/sim.ts | Test |
+| SR-144 | L'accordo shall contare solo a mostro aperto; durata sbagliata o mostro chiuso non tolgono punti. Metronomo e Affanno sentono la prima voce da 40 tick prima | UR-17 | game/bosses.ts, game/sim.ts | Test |
+| SR-145 | In due l'accordo shall riuscire senza gregari; da soli la richiesta shall contenere una nota di un gregario presente e non zittito | UR-17 | game/bosses.ts, game/sim.ts | Test |
+| SR-146 | Negli scontri con forma shall esserci al massimo un rumore piccolo, 360 tick dopo l'ultimo, solo crepitio o fischio, nessuno col Riflesso | UR-17 | game/bosses.ts, game/sim.ts | Test |
+| SR-147 | Il Bombardone, prendendo fiato (160 tick), shall tirare i giocatori di 1 px a tick e curvare le note verso di sé | UR-17 | game/bosses.ts, game/sim.ts | Test |
+| SR-148 | L'Affanno shall aprire il foro annunciato dalla polvere (64 tick): chi ci resta sopra cade | UR-17 | game/bosses.ts, game/sim.ts | Test |
+| SR-149 | Il Ripieno shall accettare la nota del giocatore solo dall'altezza della canna accesa | UR-17 | game/bosses.ts, game/sim.ts | Test |
+| SR-150 | Il Riflesso shall imitare allo specchio con 8 tick di ritardo, ridare una nota nera dopo 32 tick e avere una copia falsa dal terzo accordo | UR-17 | game/bosses.ts, game/sim.ts | Test |
+| SR-151 | Il Metronomo shall accelerare la corsa (96, 80, 64, 48, 40 tick) con apertura fissa di 96; in levare l'accordo vale 2; la massa regge il giocatore | UR-17 | game/bosses.ts, game/sim.ts | Test |
+| SR-152 | Tacet shall essere attraversato dalle note sul grigio e colpibile con metà del suolo sotto di lui colorata; dopo l'accordo tamburino o flauto tace per 600 tick o fino al seguente | UR-17 | game/bosses.ts, game/sim.ts | Test |
 | SR-080 | L'audio shall seguire l'orologio di simulazione, mai guidarlo | UR-02 | audio/audio.ts | Ispezione |
 
 Scostamento dalla skill dei comandi: fino a 4 tasti per azione invece di 2, perché nel preset iniziale sono attivi insieme gli schemi per le due mani.
@@ -121,6 +135,9 @@ Scostamento dalla skill dei comandi: fino a 4 tasti per azione invece di 2, perc
 | presa | Schemi 4–6 rompono la scaletta impara, combina, stanza, pezzo, boss | Dopo due schemi era prevedibile |
 | presa | In Tacet l'orchestra suona al completo | È il finale: vale la pena sentirli tutti e quattro |
 | presa | Niente minime né semibrevi negli scontri finali | Con i rumori che arrivano non c'è il tempo di tenerle; restano per sigilli e Rumore bianco |
+| presa | Un mostro finale per titolo, proposte approvate il 2026-12-30 | La stessa Cacofonia ovunque era monotona |
+| presa | Quando vinci il mostro esplode in note, non si trasforma nello strumento | Scelta di Emanuele |
+| presa | Il Metronomo: si salta l'onda del tonfo, non l'asta, che scende dall'alto | Un'asta che ruota dall'alto non si può scavalcare |
 | presa | L'acqua accorcia le note, non le allunga | Allungandole aiutava e basta |
 | presa | Riflessi e Swing stanno prima di Tacet | Tacet è il finale della storia |
 | proposta | Testo di About scritto da Claude | Da rivedere |

@@ -1,5 +1,6 @@
 import { BAR, CELL, CHORD_WINDOW, DETUNED, DUET_WINDOW, ENERGY_MAX, FP, HAND, FALLS_PERIOD, INVULN, MAX_HEALTH, OFFBEAT, SWING_HOLD, QUARTER, REST_TICKS, SPAWN_TICKS, TILE } from '../game/const.ts';
 import { tileAt, type Giant, type HornDef } from '../game/level.ts';
+import { drawBoss, drawHazards, litKey, type Brush } from './bosses.ts';
 import { covered, flowing, hornRect, hornState, humOpen, type Sim } from '../game/sim.ts';
 import {
   MONSTERS, NOTES, noteForHold, NOTE_ORDER, REPLIES, tintOf,
@@ -143,7 +144,8 @@ export class Renderer {
     this.drawDrums(sim);
     this.drawSwings(sim);
     this.drawThings(sim);
-    for (const m of sim.monsters) this.drawMonster(sim, m);
+    const brush: Brush = { t: this.t, snow: this.snow, colour: kindColour, note: (k, r, c) => this.noteShape(k, r, c), calm: this.reducedMotion };
+    for (const m of sim.monsters) if (m.form === 'cacofonia') this.drawMonster(sim, m); else { drawBoss(g, sim, m, brush); drawHazards(g, m, brush); }
     for (const p of sim.players) if (sim.active(p)) this.drawPlayer(sim, p);
     for (const c of sim.companions) this.drawCompanion(c);
     this.drawShots(sim);
@@ -365,6 +367,7 @@ export class Renderer {
   private drawSwings(sim: Sim): void {
     const g = this.g;
     sim.level.swings.forEach((d, i) => {
+      if (d.arena !== undefined) return;
       const load = sim.swingLoad[i]!, x = sim.swings[i]!.x / FP + (load > SWING_HOLD - 60 ? Math.sin(this.t * 1.9) * 2 : 0), y = sim.swings[i]!.y / FP;
       g.strokeStyle = 'rgba(35,35,35,.18)'; g.lineWidth = 2; g.setLineDash([3, 9]); g.beginPath();
       for (let k = -10; k <= 10; k++) { const q = (d.reach * k) / 10, v = d.y + Math.sqrt(d.len * d.len - q * q) + 7; if (k > -10) g.lineTo(d.x + q, v); else g.moveTo(d.x + q, v); }
@@ -484,6 +487,8 @@ export class Renderer {
       for (let k = 0; k < d.n; k++) {
         const x = d.x + k * d.w, y = d.y + sim.keyOff[gi]![k]! / FP, on = sim.keyDown[gi]!.includes(k);
         if (d.mode === 'foro') { this.drawLid(x, y, d.w, (sim.beat + (d.offset ?? 0)) % BAR, d.closed ?? 64); continue; }
+        if (d.mode === 'tana') { const open = sim.lairOpen(d.arena!, d.x + d.w / 2); this.drawLid(x, y, d.w, open ? 100 : 20, 64); continue; }
+        const boss = d.mode === 'bocca' ? litKey(sim, d.arena!, x + d.w / 2) : null;
         if (d.mode === 'zattera') {
           g.fillStyle = '#e4e4e4'; g.strokeStyle = INK; g.lineWidth = 3; g.fillRect(x, y, d.w, d.h); g.strokeRect(x, y, d.w, d.h);
           g.fillStyle = INK; for (let q = CELL; q < d.w; q += CELL) g.fillRect(x + q - 1, y + 2, 2, d.h - 4);
@@ -496,8 +501,8 @@ export class Renderer {
           if (open) { g.fillStyle = kindColour('minima'); g.beginPath(); const u = y - 14 - (this.t % 40) * 0.4; g.moveTo(x + d.w / 2, u - 10); g.lineTo(x + d.w / 2 + 10, u); g.lineTo(x + d.w / 2 - 10, u); g.fill(); }
           continue;
         }
-        const lit = on ? hue(k * 2, 'minima') : WHITE;
-        const sh = g.createLinearGradient(0, y, 0, y + d.h); sh.addColorStop(0, lit); sh.addColorStop(0.35, on ? lit : '#dedede'); sh.addColorStop(1, '#8c8c8c');
+        const lit = boss === 'acceso' && this.t % 20 < 14 ? kindColour('semicroma') : boss === 'aspetta' ? '#f7e3a0' : on ? hue(k * 2, 'minima') : WHITE;
+        const sh = g.createLinearGradient(0, y, 0, y + d.h); sh.addColorStop(0, lit); sh.addColorStop(0.35, on || boss ? lit : '#dedede'); sh.addColorStop(1, '#8c8c8c');
         g.fillStyle = sh; g.strokeStyle = INK; g.lineWidth = 2.5; g.beginPath(); g.roundRect(x + 1, y, d.w - 2, d.h, [4, 4, 0, 0]); g.fill(); g.stroke();
         g.fillStyle = INK; g.fillRect(x + 1, y - 1, d.w - 2, 3);
         if (k > 0 && (k + gi) % 7 !== 3) { const top = Math.max(y, d.y + sim.keyOff[gi]![k - 1]! / FP); g.fillRect(x - 9, top + 18, 18, 74); }
@@ -665,12 +670,14 @@ export class Renderer {
   // ------------------------------------------------------------ orchestra
 
   private drawCompanion(c: Companion): void {
-    const g = this.g, off = c.state === 'scordato', bob = off ? 0 : Math.sin(this.t * 0.12 + c.kind.length) * 3;
+    const g = this.g, off = c.state === 'scordato' || c.mute > 0, bob = off ? 0 : Math.sin(this.t * 0.12 + c.kind.length) * 3;
     if (c.invuln > 0 && this.t % 6 < 2) return;
-    g.save(); g.translate(c.x / FP, c.y / FP + bob); g.scale(c.face, 1); if (off) g.rotate(0.6 + Math.sin(this.t * 0.4) * 0.08);
+    g.save(); g.translate(c.x / FP, c.y / FP + bob); g.scale(c.face, 1); if (c.state === 'scordato') g.rotate(0.6 + Math.sin(this.t * 0.4) * 0.08);
     if (c.reply > 0) { g.fillStyle = kindColour(REPLIES[c.kind]); g.globalAlpha = 0.35; g.beginPath(); g.arc(0, 0, 30 - c.reply * 0.45, 0, 7); g.fill(); g.globalAlpha = 1; }
     this.companionShape(c.kind, off); g.restore();
-    if (off) { g.strokeStyle = INK; g.lineWidth = 3; g.beginPath(); g.arc(c.x / FP, c.y / FP, 23, -Math.PI / 2, -Math.PI / 2 + (c.t / DETUNED) * Math.PI * 2); g.stroke(); }
+    // zittito: una pausa sopra la testa
+    if (c.mute > 0) { g.fillStyle = INK; g.fillRect(c.x / FP - 12, c.y / FP - 30, 24, 2.5); g.fillRect(c.x / FP - 6, c.y / FP - 28, 12, 6); }
+    if (c.state === 'scordato') { g.strokeStyle = INK; g.lineWidth = 3; g.beginPath(); g.arc(c.x / FP, c.y / FP, 23, -Math.PI / 2, -Math.PI / 2 + (c.t / DETUNED) * Math.PI * 2); g.stroke(); }
   }
   private companionShape(k: CompanionKind, off: boolean): void {
     const g = this.g, col = off ? '#a9a9a9' : kindColour(REPLIES[k]); g.strokeStyle = INK; g.lineWidth = 2.5; g.lineJoin = 'round'; g.lineCap = 'round'; g.fillStyle = col;

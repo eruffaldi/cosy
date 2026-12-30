@@ -85,6 +85,27 @@ export class Audio {
     g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(vol, at + 0.006); g.gain.exponentialRampToValueAtTime(0.0008, at + dur);
     o.connect(g); g.connect(out); o.start(at); o.stop(at + dur + 0.02);
   }
+  /** avvisi e colpi dei mostri finali: prima si sentono, poi fanno male */
+  private cue(cue: string, n: number, t: number): void {
+    const o = this.master, chord = (notes: number[], dur: number, vol: number, type: OscillatorType): void => notes.forEach((k) => this.tone(hz(k), t, dur, vol, type, o));
+    switch (cue) {
+      case 'martello': this.tone(150, t, 0.25, 0.4, 'triangle', o, 60); chord([45 + n, 46 + n, 51 + n], 0.5, 0.09, 'triangle'); this.hiss(t, 0.06, 0.25, 2500, 'highpass', o); break;
+      case 'mira': for (let i = 0; i < 4; i++) this.tone(hz(76 + i), t + i * 0.27, 0.09, 0.16, 'square', o); break;
+      case 'aspetta': chord([76, 79], 0.3, 0.12, 'triangle'); break;
+      case 'apre': chord([67, 71, 74], 0.5, 0.09, 'triangle'); break;
+      case 'inspira': this.hiss(t, 1.4, 0.16, 900, 'bandpass', o); this.tone(110, t, 1.4, 0.08, 'sawtooth', o, 220); break;
+      case 'trema': for (let i = 0; i < 5; i++) this.tone(58, t + i * 0.14, 0.1, 0.22, 'square', o); break;
+      case 'soffia': this.hiss(t, 1.4, 0.4, 500, 'bandpass', o); chord([34, 35], 1.4, 0.16, 'sawtooth'); break;
+      case 'pezzo': this.tone(98, t, 0.3, 0.3, 'square', o, 50); break;
+      case 'esce': this.tone(180, t, 0.4, 0.2, 'sine', o, 520); this.hiss(t, 0.4, 0.2, 1200, 'bandpass', o); break;
+      case 'fischia': this.tone(1760, t, 0.95, 0.1, 'sine', o, 1660); this.tone(1870, t, 0.95, 0.08, 'sine', o); break;
+      case 'rientra': this.tone(520, t, 0.5, 0.16, 'sine', o, 160); break;
+      case 'colonna': case 'colonne': chord([48 + n * 2, 55 + n * 2, 49 + n * 2], 0.45, cue === 'colonna' ? 0.12 : 0.04, 'square'); break;
+      case 'batte': this.tone(900, t, 0.06, 0.25, 'square', o); this.tone(80, t, 0.3, 0.4, 'sine', o, 40); break;
+      case 'gesto': this.hiss(t, 0.35, 0.12, 5000, 'highpass', o); this.tone(65, t, 0.5, 0.2, 'sine', o); break;
+      default: break;
+    }
+  }
   private hiss(at: number, dur: number, vol: number, freq: number, type: BiquadFilterType, out: AudioNode): void {
     const c = this.ctx!, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
     s.buffer = this.noise; s.loop = true; f.type = type; f.frequency.value = freq;
@@ -125,6 +146,8 @@ export class Audio {
     key: (e, t) => this.pluck(60 + PENTA[e.key % 5]! + 12 * Math.floor(e.key / 5) + (e.group % 2) * 12, t, 0.26),
     reply: (e, t) => { const f = pitchHz(e.pitch); if (e.kind === 'tamburino') this.hiss(t, 0.12, 0.25, 2000, 'highpass', this.master); this.tone(f, t, e.kind === 'trombone' ? 0.8 : 0.35, 0.15, TIMBRE[e.kind], this.master); },
     companion: (e, t) => (e.how === 'scordato' ? [70, 69, 66] : e.how === 'nuovo' ? [67, 72, 76, 79, 84] : [72, 79]).forEach((n, i) => this.tone(hz(n), t + i * 0.09, 0.35, 0.14, TIMBRE[e.kind], this.master)),
+    boss: (e, t) => this.cue(e.cue, e.n ?? 0, t),
+    hush: (_, t) => { this.tone(330, t, 0.5, 0.14, 'triangle', this.master, 90); this.hiss(t, 0.25, 0.12, 700, 'lowpass', this.master); },
     splash: (_, t) => { this.hiss(t, 0.3, 0.22, 900, 'lowpass', this.master); this.tone(300, t, 0.16, 0.1, 'sine', this.master, 700); },
     shrink: (e, t) => { this.hiss(t, 0.25, 0.14, 1800, 'bandpass', this.master); this.tone(hz(72 + WAVE[e.kind] * 4), t, 0.2, 0.12, 'sine', this.master, hz(64 + WAVE[e.kind] * 4)); },
     douse: (_, t) => this.hiss(t, 0.3, 0.2, 1100, 'lowpass', this.master),

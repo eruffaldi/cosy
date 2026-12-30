@@ -1,5 +1,6 @@
 import { ENERGY_MAX, FP, TILE } from './const.ts';
 import { stringY, tileAt, type Way } from './level.ts';
+import { body, hazards, phases, soonOpen, keyX, litLevel, openFor, roomX } from './bosses.ts';
 import { hornRect, hornState, flowing, humOpen, keyUp, lidOpen, swingAt, type Sim } from './sim.ts';
 import { MONSTERS, NO_INPUT, NOTES, REPLIES, type Input, type Monster, type NoteKind } from './types.ts';
 
@@ -62,8 +63,10 @@ export class Bot {
     // sotto la picchiata: scappa dalla parte opposta
     const dive = live.find((m) => m.kind === 'fischio' && Math.abs(dx(m)) < 240 && (s.beat + m.phase) % 192 > 130 && (s.beat + m.phase) % 192 < 160);
     if (dive && ground && room) { const a = s.level.arenas.find((_, i) => s.arenas[i]!.phase === 'attiva')?.area; const d = a && x > a.r - 60 ? -1 : a && x < a.l + 60 ? 1 : -Math.sign(dx(dive)) || 1; return I({ left: d < 0, right: d > 0 }); }
+    if (boss?.boss) { const e = this.evade(s, boss, x, y, ground); if (e) return e; }
     for (const m of near) {
       const d = dx(m), a = Math.abs(d), dir = Math.sign(d) || 1;
+      if (boss?.boss && a > 60 && (openFor(s, boss) > 0 || soonOpen(boss))) continue;
       if (m.kind === 'crepitio' && a < 150 && p.energy > 30) return this.play(s, dir, 3);
       if (m.kind === 'fischio' && a < 180 && p.energy > 30) return this.play(s, dir, 3);
       if (m.kind === 'ronzio' && ground && how !== 'ritmo' && a < 160) {
@@ -91,6 +94,7 @@ export class Bot {
       if (p.energy < ENERGY_MAX || !s.companions.some((c) => c.state === 'segue' && REPLIES[c.kind] === ask)) return I();
       this.sealWait = 80; return this.play(s, 1, HOLD[ask]);
     }
+    if (boss?.boss) return this.duel(s, boss, x, y, ground);
     if (boss && ground) {
       const low = s.shots.some((q) => q.from === 'mostro' && Math.abs(q.x / FP - x) < 80 && (q.x < p.x) === (q.vx > 0) && y - q.y / FP < 45);
       if (low) { this.queue = rep(7, { jump: true }); return I(); }
@@ -123,6 +127,68 @@ export class Bot {
       return I();
     }
     return null;
+  }
+
+  /** schiva ciò che è annunciato o in corso */
+  private evade(s: Sim, m: Monster, x: number, y: number, ground: boolean): Input | null {
+    const b = m.boss!, a = b.arena.area, p = s.players[0]!, floor = b.arena.floor;
+    if (this.jumpFor > 0) { this.jumpFor--; return I({ jump: true, right: this.lean > 0, left: this.lean < 0 }); }
+    const note = s.shots.find((q) => q.from === 'mostro' && (p.x - q.x) * q.vx > 0 && Math.abs(q.x / FP - x) < 66 && y - q.y / FP < 60 && y - q.y / FP > -10);
+    const hz = hazards(m), wave = hz.find((h) => h.look === 'onda' && Math.abs((h.r.l + h.r.r) / 2 - x) < 62);
+    if ((note || wave) && ground && y > floor - 30) { this.jumpFor = 20; this.lean = 0; return I({ jump: !p.prev.jump }); }
+    const blow = hz.find((h) => h.look === 'soffio');
+    if (blow) {
+      const low = blow.r.b >= floor - 4, up = y < floor - 60;
+      if (low && !up && ground) {
+        const spots = b.form === 'tacet' ? [7, 22] : [12.5, 5], at = spots.map((d) => roomX(b, d)).sort((u, v) => Math.abs(u - x) - Math.abs(v - x))[0]!;
+        if (Math.abs(at - x) < 40) { this.jumpFor = 26; this.lean = 0; return I({ jump: !p.prev.jump }); }
+        return I({ left: at < x, right: at > x });
+      }
+      if (low && up && ground) return I();
+      if (!low && up && ground) return I({ left: true });
+      if (!low) return I();
+      return I();
+    }
+    const mine = hz.filter((h) => ['martello', 'pezzo', 'colonna', 'polvere', 'coda'].includes(h.look) && x > h.r.l - 24 && x < h.r.r + 24);
+    if (mine.length) {
+      const free = (v: number): boolean => v > a.l + 14 && v < a.r - 14 && !hz.some((h) => ['martello', 'pezzo', 'colonna', 'polvere', 'coda'].includes(h.look) && v > h.r.l - 18 && v < h.r.r + 18) && Math.abs(v - m.x / FP) > (body(m).r - body(m).l) / 2 + 24;
+      for (let d = 0; d < 260; d += 6) for (const v of [x - d, x + d]) if (free(v)) return I({ left: v < x - 3, right: v > x + 3 });
+    }
+    return null;
+  }
+  private lean = 0;
+
+  /** scontro finale: va dove il mostro si apre, e quando è aperto suona l'accordo */
+  private duel(s: Sim, m: Monster, x: number, y: number, ground: boolean): Input {
+    const b = m.boss!, p = s.players[0]!, r = body(m), half = r.r > r.l ? (r.r - r.l) / 2 : 40, d = m.x / FP - x, dir = Math.sign(d) || 1, edge = Math.abs(d) - half, floor = b.arena.floor;
+    const go = (to: number, slack = 8): Input => I({ left: to < x - slack, right: to > x + slack });
+    const near = (lo: number, hi: number): Input | null => (edge < lo ? I({ left: dir > 0, right: dir < 0 }) : edge > hi ? I({ left: dir < 0, right: dir > 0 }) : null);
+    if (this.bossWait > 0) this.bossWait--;
+    const lost = s.companions.find((c) => c.state === 'scordato' && Math.abs(c.x - m.x) > (half + 40) * FP);
+    if (!ground) return I();
+    if (b.form === 'metronomo' && !(b.side === 1 && (b.ph === 1 || b.k > phases(m)[0]! * 0.4))) return go(roomX(b, 8.4), 8);
+    const ask = s.askOf(m) ?? ['semicroma', 'semicroma'], open = openFor(s, m), want = ask[0] === ask[1] && ask[0] === 'semicroma' ? 62 : b.form === 'metronomo' ? 66 : 80;
+    if (b.form === 'piano' && (b.ph < 3 || m.stun > 0)) return go(keyX(b, b.lit), 6);
+    if (b.form === 'organo') {
+      const lv = litLevel(m), now = y > floor - 40 ? 0 : y > floor - 130 ? 1 : 2, at = roomX(b, 14.6);
+      if (m.stun === 0 && b.ph === 2 && now !== lv) {
+        if (now > lv) return I({ left: true });
+        if (Math.abs(at - x) > 26) return go(at);
+        this.jumpFor = 26; this.lean = 0; return I({ jump: !p.prev.jump });
+      }
+      if (now > 0 && b.ph !== 2) return I({ left: true });
+    }
+    if (b.form === 'tacet' && y < floor - 60) return I({ left: dir > 0, right: dir < 0 });
+    if (lost && b.form !== 'flauto') return I({ left: lost.x < p.x - 8 * FP, right: lost.x > p.x + 8 * FP });
+    const place = b.form === 'riflesso' ? go(roomX(b, 11.2), 6) : near(96, 170);
+    if (place && (place.left || place.right)) return place;
+    if (b.form === 'tacet' && b.ph > 0 && m.stun === 0 && !s.coloured(m)) return this.bossWait === 0 && p.energy > 80 && (b.ph === 3 || b.n % 4 !== 1) ? (this.bossWait = 50, this.play(s, dir, HOLD.semiminima)) : I();
+    if ((open < want && !soonOpen(m)) || this.bossWait > 0 || p.energy < 150) return p.face === dir ? I() : I({ left: dir < 0, right: dir > 0 });
+    this.bossWait = 60;
+    if (ask[0] === ask[1]) return this.play(s, dir, HOLD[ask[0]!]);
+    const first = ask.find((k) => s.companions.some((c) => c.state === 'segue' && c.mute === 0 && REPLIES[c.kind] === k)) ?? ask[0]!, second = ask.find((k) => k !== first)!;
+    const wait = Math.max(1, Math.round(32 + edge / 8 + 7 - HOLD[second] - edge / NOTES[second].speed));
+    return this.play(s, dir, HOLD[first], [...rep(wait), ...rep(HOLD[second], { note: true })]);
   }
 
   private travel(s: Sim, w: Way, x: number, y: number, ground: boolean): Input {

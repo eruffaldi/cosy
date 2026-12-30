@@ -29,6 +29,7 @@ export function noteForHold(ticks: number): NoteKind {
 /** Tinta 1..20: famiglia dalla durata, sfumatura dall'altezza. 0 = grigio. */
 export const tintOf = (pitch: number, kind: NoteKind): number => NOTE_ORDER.indexOf(kind) * 5 + (pitch % 5) + 1;
 
+import type { BossState, Form } from './bosses.ts';
 /** I nemici sono rumori: una nota giusta li intona. */
 export type MonsterKind = 'crepitio' | 'ronzio' | 'fischio' | 'larsen' | 'bianco' | 'cacofonia';
 export interface MonsterSpec { readonly hp: number; readonly w: number; readonly h: number; readonly score: number }
@@ -51,6 +52,8 @@ export interface Companion {
   state: 'segue' | 'scordato';
   t: number; // tick prima di tornare da solo
   reply: number; pitch: number; onBeat: boolean; invuln: number;
+  /** zittito da Tacet: tick rimasti */
+  mute: number;
 }
 
 export interface Input { left: boolean; right: boolean; jump: boolean; note: boolean; rest: boolean }
@@ -79,6 +82,8 @@ export interface Player {
   /** PAUSA premuta mentre la nota sta ancora uscendo: parte appena possibile */
   restBuf: number;
   energy: number; regenWait: number;
+  /** tiro del Bombardone in questo tick, px */
+  pull: number;
   prev: Input;
   checkpoint: number;
 }
@@ -110,6 +115,7 @@ export interface Monster {
   asks: NoteKind[][] | null; full: number;
   /** scorta la salita: non si tocca e non cade, gli accordi la stordiscono */
   escort: boolean;
+  form: Form; boss: BossState | null;
 }
 
 export type GameEvent =
@@ -140,6 +146,8 @@ export type GameEvent =
   | { t: 'seal'; ask: NoteKind; x: number; y: number }
   | { t: 'swap'; kind: CompanionKind }
   | { t: 'theft' }
+  | { t: 'boss'; form: Form; cue: string; n?: number }
+  | { t: 'hush'; kind: CompanionKind }
   | { t: 'splash'; x: number; y: number }
   | { t: 'shrink'; kind: NoteKind; x: number; y: number }
   | { t: 'douse'; x: number; y: number }

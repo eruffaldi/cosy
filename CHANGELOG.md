@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.1 (2026-12-30)
+- Martelli dello Scordato: avviso di 1,2 secondi invece di mezzo, uno ogni secondo circa, 2 poi 3 poi 4 (erano 3, 4, 5). Il martello si vede appeso anche sul telefono, il tasto colpito si scurisce intero, con segno rosso e suono.
+- Stesso avviso per i martelli di Tacet e per i pezzi dal soffitto del Bombardone. Colonne del Ripieno e di Tacet annunciate un secondo prima.
+
+## 0.7.0 (2026-12-30)
+- Un mostro finale per ogni titolo, dal secondo schema in poi: Lo Scordato, Il Bombardone, L'Affanno, Il Ripieno, Il Riflesso, Il Metronomo storto, Tacet. Forma e meccanica vengono dallo strumento dello schema.
+- L'accordo resta di due voci, brevi o medie, e chiede solo note che i gregari presenti sanno suonare. Passa quando il mostro si apre, ognuno a modo suo.
+- Negli scontri nuovi un solo rumore piccolo per volta, sei secondi dopo l'ultimo. Nessuno col Riflesso.
+- Nella salita di Canne insegue il Ripieno.
+- Palestra: una stanza per ogni mostro.
+
 ## 0.6.1 (2026-12-29)
 - L'acqua ostacola: le cascate accorciano le note di un valore e spengono le brevi, alcune a intermittenza. Con la testa sotto si perde fiato e i gregari non rispondono. Correnti contrarie, passaggi sommersi, rumori sul fondo.
 - Swing: pendoli stretti che cedono a chi si ferma, altri più veloci, fischi sui vuoti.

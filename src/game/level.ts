@@ -1,4 +1,5 @@
 import { BAR, CELL, FP, TILE } from './const.ts';
+import { HOLES, PIANO_KEYS, type Form } from './bosses.ts';
 import type { CompanionKind, MonsterKind, NoteKind, Piece, Vec } from './types.ts';
 
 /** 0 vuoto, 1 pieno, 2 passerella (solida solo dall'alto) */
@@ -9,14 +10,14 @@ export interface HornDef { x: number; y: number; dir: 'giu' | 'sinistra' | 'su';
 export interface MonsterDef { kind: MonsterKind; x: number; y: number; min: number; max: number; phase: number; perch?: number; again?: boolean }
 /** Fori e zattera usano la stessa meccanica dei tasti: `foro` si apre a tempo, `zattera` scende con la sua stanza.
  *  Tasti: altalena (giù quello premuto, su gli altri), tempo (alternati sul ritmo), ascensore (sale se premuto, dopo l'arena). */
-export interface KeysDef { mode: 'altalena' | 'tempo' | 'ascensore' | 'foro' | 'zattera'; offset?: number;
+export interface KeysDef { mode: 'altalena' | 'tempo' | 'ascensore' | 'foro' | 'zattera' | 'bocca' | 'tana'; offset?: number;
   /** fori: tick di chiusura per battuta, 64 se assente */
   closed?: number; x: number; y: number; n: number; w: number; h: number; travel: number; arena?: number }
 export interface Rect { l: number; t: number; r: number; b: number }
 export interface ArenaDef {
   /** area da riempire, px */
   area: Rect; need: number; waves: MonsterKind[]; atOnce: number; spawns: Vec[]; floor: number;
-  boss?: { voices: number; hp: number; asks?: NoteKind[][] };
+  boss?: { voices: number; hp: number; form?: Form; asks?: NoteKind[][] };
   reward?: CompanionKind;
   /** porte chiuse durante l'arena, e porta d'uscita chiusa finché non è piena */
   doors: Rect[]; exits: Rect[]; cp: number;
@@ -26,7 +27,9 @@ export interface SealDef { x: number; y: number; h: number; ask: NoteKind; cp: n
 /** Pozza: ci si nuota, e tira giù le note che ci passano sopra. `flow` è la corrente in px/tick. Cascata: accorcia di un valore le note che la attraversano e spegne le brevi; con `offset` va a intermittenza. */
 export interface WaterDef extends Rect { kind: 'pozza' | 'cascata'; flow?: number; offset?: number }
 /** Pendolo: pedana appesa a (x, y), dondola di `reach` px per lato, `side` tick per lato (una battuta). `frail`: cede a chi si ferma. */
-export interface SwingDef { x: number; y: number; len: number; reach: number; w: number; phase: number; side?: number; frail?: boolean }
+export interface SwingDef { x: number; y: number; len: number; reach: number; w: number; phase: number; side?: number; frail?: boolean;
+  /** massa dell'asta di un metronomo: la muove il mostro di questa stanza */
+  arena?: number }
 /** Silenzio che sale fra due pareti, da `from` a `top`. */
 export interface ChaseDef { l: number; r: number; from: number; top: number; cp: number; escort: boolean }
 export interface Checkpoint { x: number; y: number; name: string }
@@ -86,7 +89,7 @@ export function surfaceCells(l: Level): Uint8Array {
   return out;
 }
 
-const W = 560, H = 150, DEPTH = 10;
+const W = 760, H = 150, DEPTH = 10;
 
 /** Penna: disegna lo schema avanzando. Ogni elemento è relativo al punto corrente, in tile. */
 class Pen {
@@ -195,6 +198,17 @@ class Pen {
       ...(o.boss ? { boss: o.boss } : {}), ...(o.reward ? { reward: o.reward } : {}),
     });
     this.way(14, 0, 'attendi');
+    const id = this.l.arenas.length - 1;
+    if (o.boss?.form === 'piano') {
+      // sette tasti fra il giocatore e il mostro
+      this.ground(4).keys('bocca', PIANO_KEYS, 2, 14, { arena: id }).gap(PIANO_KEYS * 2); return this.ground(24 - PIANO_KEYS * 2);
+    }
+    if (o.boss?.form === 'flauto') {
+      let at = 0;
+      for (const h of HOLES) { this.ground(h - at); this.keys('tana', 1, 3, 0, { h: 0.5, arena: id }).gap(3); at = h + 3; }
+      return this.ground(28 - at);
+    }
+    if (o.boss?.form === 'metronomo') this.l.swings.push({ x: -999, y: -999, len: 1, reach: 0, w: 52, phase: 0, arena: id });
     if (!o.closed) return this.ground(28);
     this.railTo(2); this.fill(0, 0, 27, DEPTH - 1); this.x += 27; this.railTo(-3); return this;
   }
@@ -257,9 +271,9 @@ export function ottantotto(): Level {
   p.way(3.5, 0.2, 'salta').way(7.5, 0.2, 'salta').way(11.5, 0.2, 'salta').gap(15).way(1.5, 0, 'salta')
     .ledge(1, 3, -4).ledge(5, 7, -8).way(2.6, -4, 'salta').frag(6, -8).rest(3).mon('ronzio', 8, 0, { min: 6, max: 10 }).cp('Altalena doppia', 11).ground(13)
     .keys('altalena', 4, 2, 60).mon('fischio', 5, -6, { min: 0, max: 8, phase: 20 }).way(1, 0, 'salta').way(5, 0, 'salta').gap(8).up(6).way(1.2, 0, 'salta')
-    .sign(3.6, -5, 'Due voci: due note brevi, a tempo col tamburino').fermata(6).ledge(7, 9, -4).frag(8, -4).ground(10)
-    .giant('pianoforte', 14, -5, 2.8).ledge(5, 8, -3).ledge(20, 23, -3)
-    .arena('Cacofonia', { need: 3, waves: ['crepitio', 'fischio'], atOnce: 1, boss: { voices: 2, hp: 3 } }).ground(9);
+    .sign(3.6, -5, 'Pesta il tasto acceso: si apre. Poi due brevi').fermata(6).ledge(7, 9, -4).frag(8, -4).ground(10)
+    .giant('pianoforte', 14, -5, 2.8).ledge(6, 9, -4)
+    .arena('Lo Scordato', { need: 3, waves: ['crepitio', 'fischio'], atOnce: 1, boss: { voices: 2, hp: 3, form: 'piano', asks: [['semicroma', 'semicroma']] } }).ground(9);
   return p.done('Ottantotto', 'Pianoforte', { pieces: ['timpano'], companions: ['tamburino'] });
 }
 
@@ -280,9 +294,9 @@ export function fanfara(): Level {
     .ledge(9, 12, 4).way(11, 4, 'plana').horn('su', 11, 4, 14, 0, 64).mon('fischio', 6, -4, { min: 0, max: 20 }).rail(10, 0).gap(21).way(1.5, 0, 'soffio')
     .mon('bianco', 11, 0, { min: 8, max: 13 }).ledge(13, 15, -4).way(12).frag(14.4, -4).ground(16);
   p.mon('ronzio', 8, (-7 * 8) / 13, { perch: p.strings, phase: 64 }).string(13, -7)
-    .cp('Tutti', 2).fermata(5).sign(6, -5, 'Due voci: due note brevi, a tempo').ground(10)
-    .giant('violoncello', 14, -5, 3).ledge(5, 8, -3).ledge(20, 23, -3)
-    .arena('Cacofonia', { need: 4, waves: ['crepitio', 'fischio', 'crepitio'], atOnce: 1, boss: { voices: 2, hp: 4 } }).ground(9);
+    .cp('Tutti', 2).fermata(5).sign(6, -5, 'Quando prende fiato: due brevi. Poi guarda quale campana trema').ground(10)
+    .giant('tromba', 14, -5, 3).ledge(3, 6, -3).ledge(11, 14, -3)
+    .arena('Il Bombardone', { need: 4, waves: ['crepitio', 'fischio'], atOnce: 1, boss: { voices: 2, hp: 4, form: 'ottoni', asks: [['semicroma', 'semicroma']] } }).ground(9);
   return p.done('Fanfara', 'Corde e ottoni', { pieces: ['timpano', 'martelletto'], companions: ['tamburino', 'violino'] });
 }
 
@@ -304,9 +318,9 @@ export function respiro(): Level {
     .way(2, 0, 'ritmo').way(6, 0, 'ritmo').way(10, 0, 'ritmo').way(14, 0, 'ritmo').gap(16).way(1.5, 0, 'salta')
     .cp('Correnti', 3).mon('larsen', 9, -0.7).ledge(4, 6, -4).frag(5, -4).ground(13).sign(3, -4.6, 'Il foro si apre, il soffio ti alza')
     .horn('su', 3, 5, 14, 80, 88).foro(1.5, 0, 3, 64).way(3, 0, 'salta').gap(7).up(5).way(1.5, 0, 'soffio').rail(-4, 3)
-    .rest(4).sign(4.4, -5, 'Guarda i colori: chiede proprio quelle durate').ledge(8, 10, -4).frag(9, -4).ground(11)
-    .giant('flauto', 14, -5, 2.8).ledge(5, 8, -3).ledge(20, 23, -3).stand(6.5, -3)
-    .arena('Canone', { need: 3, waves: ['crepitio', 'fischio'], atOnce: 1, boss: { voices: 2, hp: 3, asks: [['semiminima', 'semiminima'], ['semiminima', 'semicroma'], ['semicroma', 'semicroma']] } }).ground(9);
+    .rest(4).sign(4.4, -5, 'La polvere dice da dove esce. Suona quando si gonfia').ledge(8, 10, -4).frag(9, -4).ground(11)
+    .giant('flauto', 14, -5, 2.8).ledge(2, 5, -4).stand(3.5, -4)
+    .arena('L’Affanno', { need: 3, waves: ['crepitio', 'fischio'], atOnce: 1, boss: { voices: 2, hp: 3, form: 'flauto', asks: [['semiminima', 'semiminima'], ['semiminima', 'semicroma'], ['semicroma', 'semicroma']] } }).ground(9);
   return p.done('Respiro', 'Legni', { pieces: ['timpano', 'martelletto', 'mantice'], companions: ['trombone', 'violino', 'tamburino'] });
 }
 
@@ -322,8 +336,9 @@ export function canne(): Level {
     .cp('La salita', 2).giant('canne', 7, -14, 3).giant('canne', 7, -34, 3).sign(4.5, -4.6, 'Ti segue. Un accordo la stordisce e fa arretrare il silenzio')
     .chase(0, 14, 5, -37, true).rest(10, -12).fermata(3, -24).tower(10, [4, 7], 5, 'A metà', [3, 6])
     .cp('Vetta', 3).ledge(6, 8, -4).frag(7, -4).fermata(5).rest(7).ground(10)
-    .giant('canne', 14, -5, 3).ledge(5, 8, -3).ledge(20, 23, -3).stand(6.5, -3)
-    .arena('Cacofonia', { need: 3, waves: ['fischio', 'crepitio'], atOnce: 1, boss: { voices: 2, hp: 3, asks: [['semiminima', 'semicroma']] } }).ground(9);
+    .giant('canne', 14, -5, 3).ledge(4, 7, -3).ledge(13, 16, -3).ledge(13, 16, -6).stand(5.5, -3)
+    .sign(9.5, -6.2, 'Suona dall’altezza della canna accesa')
+    .arena('Il Ripieno', { need: 3, waves: ['fischio', 'crepitio'], atOnce: 1, boss: { voices: 2, hp: 3, form: 'organo', asks: [['semiminima', 'semicroma']] } }).ground(9);
   return p.done('Canne', 'Organo', { pieces: ['timpano', 'martelletto', 'mantice'], companions: ['trombone', 'violino', 'tamburino', 'flauto'] });
 }
 
@@ -343,8 +358,9 @@ export function riflessi(): Level {
     .mon('fischio', 7, -4, { min: 0, max: 14, phase: 100 }).pool(8, 4, -0.6).way(1.5).ground(3)
     .fill(4, -14, 6, 2).mon('crepitio', 8, 7, { min: 6, max: 10 }).way(2.5, 4, 'nuota').way(5.5, 5.4, 'nuota').way(9, 3, 'nuota').pool(12, 7, -0.6).up(3).way(1.5, 0, 'salta').mon('larsen', 8, -0.7).ground(11)
     .rest(4).falls(5.5, 60).mon('fischio', 9, -4, { min: 6, max: 13, phase: 30 }).ledge(8, 10, -4).frag(9, -4).ground(13)
-    .giant('canne', 14, -5, 2.8).ledge(3, 6, -3).ledge(20, 23, -3).stand(4.5, -3).falls(10.5, 0).falls(17, 128)
-    .arena('Riflessi', { need: 4, waves: ['crepitio', 'fischio'], atOnce: 1, boss: { voices: 2, hp: 4, asks: [['semiminima', 'semiminima'], ['semiminima', 'semicroma']] } }).ground(9);
+    .giant('canne', 14, -5, 2.8).ledge(5, 8, -3).ledge(19, 22, -3).stand(6.5, -3).falls(13.4, 0)
+    .sign(9.8, -5.6, 'Ti imita. L’accordo passa quando la cascata si ferma')
+    .arena('Il Riflesso', { need: 4, waves: [], atOnce: 0, boss: { voices: 2, hp: 4, form: 'riflesso', asks: [['semiminima', 'semicroma'], ['semiminima', 'semiminima']] } }).ground(9);
   return p.done('Riflessi', 'Acqua', { pieces: ['timpano', 'martelletto', 'mantice'], companions: ['trombone', 'violino', 'flauto', 'tamburino'] });
 }
 
@@ -367,9 +383,9 @@ export function swing(): Level {
     .swing(20, -0.5, 60, 9, 4, quick).way(20, -0.5, 'dondola').gap(25).way(1.5, 0, 'salta')
     .keys('tempo', 6, 2, 3 * T, { dx: 8 }).mon('fischio', 14, -5, { min: 8, max: 20 }).ground(8);
   for (let i = 0; i < 6; i++) p.way(i * 2 + 1, 0, 'ritmo');
-  p.gap(12).way(1.5, 0, 'salta').rest(4).sign(3.8, -5, 'Guarda i colori: l’accordo cambia').ledge(7, 9, -4).frag(8, -4).ground(11)
-    .giant('violoncello', 14, -5, 3).ledge(5, 8, -3).ledge(20, 23, -3).stand(6.5, -3)
-    .arena('Big band', { need: 5, waves: ['crepitio', 'fischio', 'crepitio'], atOnce: 2, boss: { voices: 2, hp: 5, asks: [['semiminima', 'semicroma'], ['semicroma', 'semicroma'], ['semiminima', 'semiminima']] } }).ground(9);
+  p.gap(12).way(1.5, 0, 'salta').rest(4).sign(3.8, -5, 'Quando l’asta si ferma si apre. In levare vale due').ledge(7, 9, -4).frag(8, -4).ground(11)
+    .giant('violoncello', 14, -5, 3).ledge(3, 6, -4).stand(4.5, -4)
+    .arena('Il Metronomo storto', { need: 5, waves: ['crepitio', 'fischio'], atOnce: 1, boss: { voices: 2, hp: 5, form: 'metronomo', asks: [['semiminima', 'semicroma']] } }).ground(9);
   const l = p.done('Swing', 'Contrabbasso', { pieces: ['timpano', 'martelletto', 'mantice'], companions: ['violino', 'trombone', 'flauto', 'tamburino'] });
   return { ...l, shuffle: true };
 }
@@ -394,8 +410,8 @@ export function tacet(): Level {
     .giant('flauto', 7, -5, 2.2).foro(0.5, 0, 3, 0).foro(4.5, 0, 3, 64).foro(8.5, 0, 3, 0).way(2, 0, 'ritmo').way(6, 0, 'ritmo').way(10, 0, 'ritmo').gap(12).way(1.5, 0, 'salta').rest(3).ground(5)
     .giant('flauto', 14, -5, 2.8).ledge(6, 9, -3).ledge(18, 21, -3).arena('Flauto', { need: 6, waves: ['fischio', 'larsen', 'crepitio', 'ronzio', 'fischio'], atOnce: 3, reward: 'flauto' }).frag(-8.5, -3)
     .cp('Quarto sigillo', 1.5).sign(3, -5, 'Una media').seal(6, 'semiminima').fermata(9).way(8).ledge(9, 11, -4).frag(10, -4).ground(13).way(-1.5)
-    .giant('canne', 14, -5, 3).ledge(5, 8, -3).ledge(20, 23, -3).sign(14, -5.8, 'Tutti: guarda quali note chiede')
-    .arena('Tutti', { need: 4, waves: ['crepitio', 'fischio'], atOnce: 1, boss: { voices: 2, hp: 4, asks: [['semicroma', 'semicroma'], ['semiminima', 'semiminima'], ['semiminima', 'semicroma'], ['semicroma', 'semicroma']] } }).ground(9);
+    .giant('canne', 14, -5, 3).ledge(5, 8, -3).ledge(20, 23, -3).sign(11, -6, 'Si vede solo sul colore: prima dipingi, poi l’accordo')
+    .arena('Tacet', { need: 4, waves: ['crepitio', 'fischio'], atOnce: 1, boss: { voices: 2, hp: 4, form: 'tacet', asks: [['semicroma', 'semicroma'], ['semiminima', 'semiminima'], ['semiminima', 'semicroma'], ['semicroma', 'semicroma']] } }).ground(9);
   const l = p.done('Tacet', 'Finale', { pieces: ['timpano', 'martelletto', 'mantice'], companions: ['trombone', 'flauto', 'violino', 'tamburino'] });
   return { ...l, theft: l0, tutti: true };
 }
@@ -428,6 +444,13 @@ export function palestra(): Level {
     .cp('Pozza', 3).sign(4, -3.5, 'Con la testa sotto perdi fiato, e i gregari non ti sentono').ground(8).pool(12, 5, -0.6).mon('crepitio', 4, 0, { min: 3, max: 6, again }).ground(8)
     .cp('Cascata', 3).sign(4, -3.5, 'L’acqua accorcia le note e spegne le brevi. Aspetta che smetta').falls(8, 0).mon('bianco', 15, 0, { min: 13, max: 17, again }).ground(20)
     .cp('Pendoli', 3).sign(4, -3.5, 'Sali quando arriva').ground(7).swing(5, -0.5).swing(12, -0.5, 128, 9, 4, { w: 2.4, frail: true }).gap(17).ground(8).piece('timpano', -900);
+  // una stanza per ogni mostro finale, presa dal suo schema
+  for (const make of [ottantotto, fanfara, respiro, canne, riflessi, swing, tacet]) {
+    const q = make().arenas.find((r) => r.boss)!, f = q.boss!.form, name = make().checkpoints[q.cp]!.name;
+    if (f === 'piano') p.ledge(6, 9, -4); else if (f === 'ottoni') p.ledge(3, 6, -3).ledge(11, 14, -3); else if (f === 'organo') p.ledge(13, 16, -3).ledge(13, 16, -6);
+    else if (f === 'riflesso') p.ledge(5, 8, -3).ledge(19, 22, -3).falls(13.4, 0); else if (f === 'tacet') p.ledge(5, 8, -3).ledge(20, 23, -3);
+    p.arena(name, { need: q.need, waves: q.waves, atOnce: q.atOnce, boss: q.boss! }).ground(6);
+  }
   const l = p.done('Palestra', 'prove', { pieces: ['timpano', 'martelletto', 'mantice'], companions: ['flauto', 'trombone', 'violino', 'tamburino'] });
   return { ...l, exit: { x: -9999, y: -9999 }, gym: true };
 }
